@@ -84,11 +84,14 @@ public class SafeActivity extends AppCompatActivity implements DataSync.Listener
         historyRows = findViewById(R.id.layoutSafeHistory);
         historyStatus = findViewById(R.id.textSafeHistoryStatus);
         historyProgress = findViewById(R.id.progressSafeHistory);
+        buttonOpenSafe.setEnabled(false);
         buttonRefreshHistory.setOnClickListener(view -> {
             if (historyController != null) historyController.refresh();
         });
 
-        buttonOpenSafe.setOnClickListener(v -> sync.getStatus());
+        buttonOpenSafe.setOnClickListener(v -> {
+            if (historyController != null && historyController.canOpenSafe()) sync.getStatus();
+        });
 
         buttonBackHome.setOnClickListener(v -> finish());
 
@@ -199,6 +202,10 @@ public class SafeActivity extends AppCompatActivity implements DataSync.Listener
     protected void renderAccessHistory() {
         if (historyController == null) return;
         boolean allowed = historyController.canViewHistory();
+        buttonOpenSafe.setEnabled(historyController.canOpenSafe());
+        findViewById(R.id.textSafeOpenPermission).setVisibility(
+                historyController.hasPermissions() && !historyController.canOpenSafe()
+                        ? View.VISIBLE : View.GONE);
         buttonRefreshHistory.setEnabled(!historyController.isBusy());
         buttonRefreshHistory.setVisibility(allowed || !historyController.hasPermissions()
                 ? View.VISIBLE : View.GONE);
@@ -212,8 +219,9 @@ public class SafeActivity extends AppCompatActivity implements DataSync.Listener
             displayedUsers = null;
             return;
         }
-        if (displayedHistory == historyController.getHistory()
-                && displayedUsers == historyController.getUsers()) return;
+        // Keep existing cards and scroll position when a poll returns the same data.
+        if (historyController.getHistory().equals(displayedHistory)
+                && historyController.getUsers().equals(displayedUsers)) return;
         displayedHistory = historyController.getHistory();
         displayedUsers = historyController.getUsers();
         historyRows.removeAllViews();
@@ -236,7 +244,7 @@ public class SafeActivity extends AppCompatActivity implements DataSync.Listener
     @Override
     public void onError(String message) {
         unlockPending = false;
-        buttonOpenSafe.setEnabled(true);
+        buttonOpenSafe.setEnabled(historyController != null && historyController.canOpenSafe());
         buttonOpenSafe.setText("Open Safe");
 
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();

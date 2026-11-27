@@ -48,6 +48,7 @@ public class AccessHistoryControllerTest {
         loadAdminHistory();
         assertEquals(Arrays.asList("getUserByUsername --username JJ", "listUsers", "getAccessList"), sender.commands);
         assertTrue(controller.canViewHistory());
+        assertTrue(controller.canOpenSafe());
         assertFalse(controller.isBusy());
         assertEquals("Alice (ID 4)", controller.getHistory().get(0).getActorLabel(controller.getUsers()));
     }
@@ -56,11 +57,13 @@ public class AccessHistoryControllerTest {
         controller.refresh(); user(false,true);
         assertEquals(1,sender.commands.size());
         assertFalse(controller.canViewHistory());
+        assertTrue(controller.canOpenSafe());
     }
 
     @Test public void adminWithoutDoorPrivilegeCanStillViewHistory() {
         controller.refresh(); user(true,false); users(); history("[]");
         assertTrue(controller.canViewHistory());
+        assertFalse(controller.canOpenSafe());
         assertEquals(3,sender.commands.size());
     }
 
@@ -69,6 +72,7 @@ public class AccessHistoryControllerTest {
         controller.refresh();
         assertTrue(sender.commands.isEmpty());
         assertFalse(controller.canViewHistory());
+        assertFalse(controller.canOpenSafe());
     }
 
     @Test public void mismatchedUserIdentityCannotGrantAdminAccess() {
@@ -118,6 +122,7 @@ public class AccessHistoryControllerTest {
         sender.callback.onError("offline");
         assertEquals(1,controller.getHistory().size());
         assertTrue(controller.canViewHistory());
+        assertFalse(controller.canOpenSafe());
         assertTrue(controller.getHistoryStatus().contains("previously loaded"));
         assertFalse(controller.isBusy());
         assertEquals(4,sender.commands.size());
@@ -152,6 +157,7 @@ public class AccessHistoryControllerTest {
         controller.refresh(); user(false,true);
         assertTrue(controller.getHistory().isEmpty());
         assertFalse(controller.canViewHistory());
+        assertTrue(controller.canOpenSafe());
         assertEquals(4,sender.commands.size());
     }
 
