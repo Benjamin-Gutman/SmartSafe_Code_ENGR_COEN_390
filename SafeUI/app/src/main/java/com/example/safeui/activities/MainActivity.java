@@ -46,7 +46,6 @@ public class MainActivity extends AppCompatActivity implements DataSync.Listener
         sync = new DataSync(this, inventoryStore, null, userStore);
 
         Button buttonInventory = findViewById(R.id.buttonInventory);
-        Button buttonUserHistory = findViewById(R.id.buttonUserHistory);
         Button buttonOpenSafe = findViewById(R.id.buttonOpenSafe);
         Button buttonAccount = findViewById(R.id.buttonAccount);
 
@@ -65,8 +64,6 @@ public class MainActivity extends AppCompatActivity implements DataSync.Listener
             intent.putExtra("user_id", currentUserId);
             startActivity(intent);
         });
-
-        buttonUserHistory.setOnClickListener(v -> Toast.makeText(this, "User history screen coming next.", Toast.LENGTH_SHORT).show());
 
         //Open safe button
         buttonOpenSafe.setOnClickListener(v -> {
