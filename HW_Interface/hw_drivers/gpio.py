@@ -69,7 +69,7 @@ class Pins:
         """ Resets every output to off """
 
         for pin in OUTPUTS:
-            self.set(pin, True if pin == config.LED_STRIP else False)
+            self.set(pin, pin in (config.LED_STRIP, config.LOCK))
 
         self._lines.release()
 
