@@ -43,17 +43,6 @@
         android:layout_marginBottom="16dp" />
 
     <Button
-        android:id="@+id/buttonUserHistory"
-        android:layout_width="match_parent"
-        android:layout_height="72dp"
-        android:text="USER HISTORY"
-        android:textSize="18sp"
-        android:textStyle="bold"
-        android:textColor="#FFFFFF"
-        android:backgroundTint="#27805B"
-        android:layout_marginBottom="16dp" />
-
-    <Button
         android:id="@+id/buttonOpenSafe"
         android:layout_width="match_parent"
         android:layout_height="72dp"

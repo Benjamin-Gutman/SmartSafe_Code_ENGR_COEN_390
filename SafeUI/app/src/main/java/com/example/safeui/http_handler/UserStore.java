@@ -26,71 +26,76 @@ public class UserStore implements DataSync.UserLocalStore {
         }
         writeUser(helper.getWritableDatabase(), user);
     }
-    
+
     @Override
-    public void remove (int userID)
-    {
+    public void remove(String username) {
+        if (username == null || username.trim().isEmpty()) {
+            return;
+        }
+
         helper.getWritableDatabase().delete(
-            TABLE,
-            "id = ?",
-            new String[]{String.valueOf(userID)}
+                TABLE,
+                "username = ? COLLATE NOCASE",
+                new String[]{username}
         );
     }
 
     //Sync local users with server list
     @Override
-    public void replaceAll(List<Models.User> users)
-    {
-        SQLiteDatabase db = helper.getWritableDatabase();
-        if (users == null){
-            return; //dont know why this would happen, but just in case so it wont crash.
+    public void replaceAll(List<Models.User> users) {
+        if (users == null) {
+            return;
         }
+
+        SQLiteDatabase db = helper.getWritableDatabase();
         db.beginTransaction();
 
-         try
-        {
-            for (Models.User user : users)
-            {
-                if(user != null){
+        try {
+            // Update or insert all users received from the server.
+            for (Models.User user : users) {
+                if (user != null) {
                     writeUser(db, user);
                 }
             }
-                //needs to do it like this so that SQLiteDatabase can properly delete users. 
-                // NOT IN(users that are actually still in server) --> will delete those that are NOT IN those basically.
-                List<Models.User> validUsers = new java.util.ArrayList<>();
 
-                for(Models.User user : users){
-                    if (user != null)
-                        validUsers.add(user);
-                }
-                // Remove users that no longer exist on the server
-                if(validUsers.isEmpty()){
-                    db.delete(TABLE, null,null);
-                }
-                else {
-                    StringBuilder selection = new StringBuilder("id NOT IN (");
-                    String[] args = new String [validUsers.size()];
+            // Build a list of usernames that still exist on the server.
+            List<String> validUsernames = new java.util.ArrayList<>();
 
-                    for (int i =0; i<validUsers.size(); i++){
-                        if (i>0)
-                            selection.append(",");
-                        selection.append("?");
-                        args[i] = String.valueOf(validUsers.get(i).user_id);
+            for (Models.User user : users) {
+                if (user != null && user.username != null) {
+                    validUsernames.add(user.username);
+                }
+            }
+
+            // Delete local users that no longer exist on the server.
+            if (validUsernames.isEmpty()) {
+                db.delete(TABLE, null, null);
+            } else {
+                StringBuilder selection = new StringBuilder("username COLLATE NOCASE NOT IN (" );
+
+                String[] args = new String[validUsernames.size()];
+
+                for (int i = 0; i < validUsernames.size(); i++) {
+                    if (i > 0) {
+                        selection.append(",");
                     }
+                    selection.append("?");
+                    args[i] = validUsernames.get(i);
+                }
                 selection.append(")");
+
                 db.delete(TABLE, selection.toString(), args);
             }
+
             db.setTransactionSuccessful();
-        }
-        finally
-        {
+
+        } finally {
             db.endTransaction();
         }
     }
 
-
     private void writeUser(SQLiteDatabase db, Models.User user) {
-        if (user == null) return;
+        if (user == null || user.username == null) return;
 
         ContentValues cv = new ContentValues();
 
@@ -115,7 +120,7 @@ public class UserStore implements DataSync.UserLocalStore {
         // Otherwise, insert the user as a new local record.
         // Keep the server ID so existing server-ID-based operations
         // continue to work for newly synchronized users.
-        cv.put("id", user.user_id);
+        //cv.put("id", user.user_id);
         cv.put("password_hash", "");
         cv.put("password_salt", "");
 
