@@ -93,7 +93,6 @@ def main():
     # -- Activate watchdog service -- #
     watchdog_service.tell_systemd("READY=1")
     watchdog_service.start_watchdog(loop)
-
  
     log.info("running; press Ctrl+C to stop")
     try:
