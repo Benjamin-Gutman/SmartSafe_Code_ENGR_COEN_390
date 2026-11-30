@@ -39,6 +39,7 @@ class Camera:
 
         same_spot_threshold = 0.05
         try:
+            time.sleep(0.5)
             start = time.monotonic()
             scans = []
             while (time.monotonic()-start < inventory_timeout):

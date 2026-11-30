@@ -15,8 +15,6 @@ def camera_init() -> Picamera2:
     picam2.start()
     picam2.set_controls({"AfMode": controls.AfModeEnum.Continuous})
     time.sleep(1.5)
-    if "AfMode" in picam2.camera_controls:
-        picam2.autofocus_cycle()
     return picam2
 
 
