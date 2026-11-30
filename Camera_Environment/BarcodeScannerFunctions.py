@@ -36,5 +36,5 @@ def get_barcodes(processed_frame: np.ndarray) -> list[Inventory]:
     for barcode in decode(processed_frame):
         x,y,w,h = barcode.rect
         center = (x+w//2, y+h//2)
-        results.append(InventoryPositionReturn(item_barcode = barcode.data.encode("utf-8"), quantity =1, center = center))
+        results.append(InventoryPositionReturn(item_barcode = barcode.data.decode("utf-8"), quantity =1, center = center))
     return results

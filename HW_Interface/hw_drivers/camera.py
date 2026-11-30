@@ -2,6 +2,7 @@ import logging
 import threading
 import time
 from Camera_Environment.BarcodeScannerFunctions import InventoryPositionReturn
+from Database_Files.Schemas.Inventory import Inventory
 
 inventory_timeout = 5.0
 
@@ -47,7 +48,7 @@ class Camera:
                 for scan in new_scans:
                     matched = False
                     for known in scans:
-                        if scan.item_name != known.item_name:
+                        if scan.item_barcode != known.item_barcode:
                             continue
                         dx = abs(known.center[0] - scan.center[0])/width
                         dy = abs(known.center[1] - scan.center[1])/height
@@ -64,7 +65,7 @@ class Camera:
         
         except Exception:
             log.exception("scan failed")    
-            inventory = None
+            result = None
 
         self.loop.call_from_thread(lambda: self._finish(on_result, result))
 
