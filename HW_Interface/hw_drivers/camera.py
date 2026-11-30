@@ -1,5 +1,9 @@
 import logging 
 import threading
+import time
+from Camera_Environment.BarcodeScannerFunctions import InventoryPositionReturn
+
+inventory_timeout = 5.0
 
 log = logging.getLogger("hw")
 
@@ -26,22 +30,43 @@ class Camera:
         return True
 
 
+
 # -- Internal Functions -- #
 
     def _work(self, on_result):
         """ Functions is called in thread. Gets frame and pulls barcodes from the image. Calls _finish function when done scanning """
+
+        same_spot_threshold = 0.05
         try:
+            start = time.monotonic()
+            scans = []
+            while (time.monotonic()-start < inventory_timeout):
+                frame = self._lib.get_frame(self._camera)
+                height, width = frame.shape[:2]
+                new_scans = self._lib.get_barcodes(self._lib.process_frame(frame))
+                for scan in new_scans:
+                    matched = False
+                    for known in scans:
+                        if scan.item_name != known.item_name:
+                            continue
+                        dx = abs(known.center[0] - scan.center[0])/width
+                        dy = abs(known.center[1] - scan.center[1])/height
+                        if (dx+dy)/2 <= same_spot_threshold:
+                            known.center=scan.center
+                            matched = True
+                            break
+                    if not matched:
+                        scans.append(scan)
 
-            frame = self._lib.get_frame(self._camera)
-            inventory = self._lib.get_barcodes(self._lib.process_frame(frame))
-
-            inventory = [item for item in inventory if item.item_barcode]
+            from collections import Counter
+            counts = Counter(scan.item_barcode for scan in scans)
+            result = [Inventory(item_barcode=bar, quantity=qty) for bar, qty in counts.items()]
         
         except Exception:
             log.exception("scan failed")    
             inventory = None
 
-        self.loop.call_from_thread(lambda: self._finish(on_result, inventory))
+        self.loop.call_from_thread(lambda: self._finish(on_result, result))
 
     def _finish(self, on_result, inventory):
         """ Sets busy flag to false and passes the resulting inventory in the on_result function defined externally """
