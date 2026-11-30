@@ -5,4 +5,5 @@
     <string name="access_history_checking">Checking account permissions…</string>
     <string name="access_history_loading">Loading access history</string>
     <string name="access_history_user">User: %1$s</string>
+    <string name="access_history_open_permission">Opening the safe requires verified safe-opening permission.</string>
 </resources>

@@ -24,6 +24,10 @@ import org.robolectric.annotation.LooperMode;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.time.Duration;
+
+import static org.robolectric.Shadows.shadowOf;
+import android.os.Looper;
 
 import static org.junit.Assert.*;
 
@@ -52,8 +56,13 @@ public class AccessHistoryUiTest {
     }
 
     private void permissions(boolean admin) {
+        permissions(admin, true);
+    }
+
+    private void permissions(boolean admin, boolean canOpen) {
         reply("{\"status\":\"ok\",\"command\":\"getUserByUsername\",\"user\":{"
-                + "\"user_id\":9,\"username\":\"JJ\",\"isAdmin\":" + admin + "}}");
+                + "\"user_id\":9,\"username\":\"JJ\",\"isAdmin\":" + admin
+                + ",\"hasOpenDoorPrivilege\":" + canOpen + "}}");
     }
 
     private void names() {
@@ -77,6 +86,11 @@ public class AccessHistoryUiTest {
                 ((TextView)rows.getChildAt(1).findViewById(R.id.textAccessUser)).getText().toString());
         assertNotNull(activity.findViewById(R.id.buttonOpenSafe));
         assertNotNull(activity.findViewById(R.id.safeAlertBanner));
+        assertNotNull(rows.getChildAt(0).getBackground());
+        assertEquals("Safe access", ((TextView) rows.getChildAt(0)
+                .findViewById(R.id.textAccessEvent)).getText().toString());
+        assertFalse(((TextView) rows.getChildAt(0).findViewById(R.id.textAccessTime))
+                .getText().toString().isEmpty());
     }
 
     @Test public void ordinaryUsersSeeNoHistoryAndSendOnlyAnAccountLookup() {
@@ -84,6 +98,8 @@ public class AccessHistoryUiTest {
         assertEquals(View.GONE,activity.findViewById(R.id.layoutSafeHistorySection).getVisibility());
         assertEquals(0,rows.getChildCount());
         assertEquals(Arrays.asList("getUserByUsername --username JJ"),activity.sender.commands);
+        assertTrue(activity.findViewById(R.id.buttonOpenSafe).isEnabled());
+        assertEquals(View.GONE, activity.findViewById(R.id.buttonRefreshSafeHistory).getVisibility());
     }
 
     @Test public void emptyHistoryShowsAnExplicitEmptyState() {
@@ -113,6 +129,96 @@ public class AccessHistoryUiTest {
         assertEquals(1,activity.sender.commands.size());
         assertEquals(0,rows.getChildCount());
         lifecycle.resume();
+    }
+
+    @Test public void administratorsWithoutDoorPermissionCanReadCardsButCannotOpenTheSafe() {
+        assertFalse(activity.findViewById(R.id.buttonOpenSafe).isEnabled());
+        permissions(true, false); names();
+        history("[" + AccessHistoryEntryTest.event(4, "2026-11-26T18:00:00Z") + "]");
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.layoutSafeHistorySection).getVisibility());
+        assertEquals(1, rows.getChildCount());
+        assertFalse(activity.findViewById(R.id.buttonOpenSafe).isEnabled());
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.textSafeOpenPermission).getVisibility());
+    }
+
+    @Test public void anUnverifiedAccountCannotSeeRecordsAndCanRetryTheLookup() {
+        assertEquals(View.GONE, activity.findViewById(R.id.layoutSafeHistorySection).getVisibility());
+        assertFalse(activity.findViewById(R.id.buttonOpenSafe).isEnabled());
+        activity.sender.callback.onError("offline");
+        assertEquals(1, activity.sender.commands.size());
+        assertEquals(0, rows.getChildCount());
+        assertTrue(((TextView) activity.findViewById(R.id.textSafeHistoryStatus))
+                .getText().toString().contains("Could not verify"));
+        activity.findViewById(R.id.buttonRefreshSafeHistory).performClick();
+        permissions(true); names(); history("[]");
+        assertEquals(4, activity.sender.commands.size());
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.layoutSafeHistorySection).getVisibility());
+    }
+
+    @Test public void repeatedRefreshReplacesCardsInsteadOfDuplicatingThem() {
+        String record = AccessHistoryEntryTest.event(4, "2026-11-26T18:00:00Z");
+        permissions(true); names(); history("[" + record + "]");
+        View originalCard = rows.getChildAt(0);
+        activity.findViewById(R.id.buttonRefreshSafeHistory).performClick();
+        assertFalse(activity.findViewById(R.id.buttonRefreshSafeHistory).isEnabled());
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.progressSafeHistory).getVisibility());
+        permissions(true); names(); history("[" + record + "]");
+        assertEquals(1, rows.getChildCount());
+        assertSame(originalCard, rows.getChildAt(0));
+        assertTrue(activity.findViewById(R.id.buttonRefreshSafeHistory).isEnabled());
+        assertEquals(View.GONE, activity.findViewById(R.id.progressSafeHistory).getVisibility());
+        assertEquals(6, activity.sender.commands.size());
+    }
+
+    @Test public void aNewServerRecordAppearsOnceAboveTheExistingHistory() {
+        String original = AccessHistoryEntryTest.event(4, "2026-11-26T18:00:00Z");
+        permissions(true); names(); history("[" + original + "]");
+        activity.findViewById(R.id.buttonRefreshSafeHistory).performClick();
+        permissions(true); names();
+        history("[" + original + "," + AccessHistoryEntryTest.event(5, "2026-11-26T18:01:00Z") + "]");
+        assertEquals(2, rows.getChildCount());
+        assertEquals("User: User #5 (name unavailable)", ((TextView) rows.getChildAt(0)
+                .findViewById(R.id.textAccessUser)).getText().toString());
+        assertEquals("User: Alice (ID 4)", ((TextView) rows.getChildAt(1)
+                .findViewById(R.id.textAccessUser)).getText().toString());
+    }
+
+    @Test public void malformedRefreshKeepsTheLastValidCardsAndOffersRetry() {
+        permissions(true); names();
+        history("[" + AccessHistoryEntryTest.event(4, "2026-11-26T18:00:00Z") + "]");
+        activity.findViewById(R.id.buttonRefreshSafeHistory).performClick();
+        permissions(true); names(); history("[{}]");
+        assertEquals(1, rows.getChildCount());
+        assertTrue(((TextView) activity.findViewById(R.id.textSafeHistoryStatus))
+                .getText().toString().contains("previously loaded"));
+        assertTrue(activity.findViewById(R.id.buttonRefreshSafeHistory).isEnabled());
+    }
+
+    @Test public void losingAdministratorRoleRemovesExistingCardsOnRefresh() {
+        permissions(true); names();
+        history("[" + AccessHistoryEntryTest.event(4, "2026-11-26T18:00:00Z") + "]");
+        activity.findViewById(R.id.buttonRefreshSafeHistory).performClick();
+        permissions(false);
+        assertEquals(0, rows.getChildCount());
+        assertEquals(View.GONE, activity.findViewById(R.id.layoutSafeHistorySection).getVisibility());
+        assertEquals(View.GONE, activity.findViewById(R.id.buttonRefreshSafeHistory).getVisibility());
+        assertEquals(4, activity.sender.commands.size());
+    }
+
+    @Test public void automaticRefreshStopsWhilePausedAndRestartsWhenReturning() {
+        permissions(true); names(); history("[]");
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(15));
+        assertEquals(4, activity.sender.commands.size());
+        AccessHistoryController.Callback pending = activity.sender.callback;
+        lifecycle.pause();
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(45));
+        assertEquals(4, activity.sender.commands.size());
+        pending.onReply(new Gson().fromJson("{\"status\":\"ok\",\"command\":\"getUserByUsername\","
+                + "\"user\":{\"user_id\":9,\"username\":\"JJ\",\"isAdmin\":true}}", Models.Reply.class));
+        assertEquals(4, activity.sender.commands.size());
+        lifecycle.resume();
+        assertEquals(5, activity.sender.commands.size());
+        assertEquals("getUserByUsername --username JJ", activity.sender.commands.get(4));
     }
 
     public static class TestSafeActivity extends SafeActivity {

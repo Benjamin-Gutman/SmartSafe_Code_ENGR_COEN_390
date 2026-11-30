@@ -34,6 +34,7 @@ public final class AccessHistoryController {
     private boolean refreshQueued;
     private boolean permissionsLoaded;
     private boolean admin;
+    private boolean hasOpenDoorPrivilege;
     private long requestNumber;
     private List<AccessHistoryEntry> history = Collections.emptyList();
     private Map<Integer, String> users = Collections.emptyMap();
@@ -49,6 +50,7 @@ public final class AccessHistoryController {
     public boolean isBusy() { return busy; }
     public boolean hasPermissions() { return permissionsLoaded; }
     public boolean canViewHistory() { return permissionsLoaded && admin; }
+    public boolean canOpenSafe() { return permissionsLoaded && hasOpenDoorPrivilege; }
     public List<AccessHistoryEntry> getHistory() { return history; }
     public Map<Integer, String> getUsers() { return users; }
     public String getHistoryStatus() { return historyStatus; }
@@ -71,6 +73,7 @@ public final class AccessHistoryController {
                 throw new IllegalArgumentException("Unexpected user reply");
             permissionsLoaded = true;
             admin = user.isAdmin;
+            hasOpenDoorPrivilege = user.hasOpenDoorPrivilege;
             if (!admin) {
                 history = Collections.emptyList();
                 users = Collections.emptyMap();
@@ -83,6 +86,7 @@ public final class AccessHistoryController {
     }
 
     private void permissionLookupFailed(boolean connectionFailure) {
+        hasOpenDoorPrivilege = false;
         if (connectionFailure && canViewHistory() && !history.isEmpty()) {
             historyStatus = "Could not refresh. Showing previously loaded records. Tap Refresh to retry.";
         } else {

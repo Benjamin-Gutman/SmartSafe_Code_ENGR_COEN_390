@@ -43,7 +43,7 @@ public class MainActivity extends AppCompatActivity implements DataSync.Listener
         InventoryStore inventoryStore = new InventoryStore(databaseHelper);
         UserStore userStore = new UserStore(databaseHelper);
 
-        sync = new DataSync(this, inventoryStore, null, userStore);
+        sync = createDataSync(inventoryStore, userStore);
 
         Button buttonInventory = findViewById(R.id.buttonInventory);
         Button buttonOpenSafe = findViewById(R.id.buttonOpenSafe);
@@ -72,7 +72,8 @@ public class MainActivity extends AppCompatActivity implements DataSync.Listener
                 return;
             }
 
-            if (hasOpenDoorPrivilege) {
+            // Administrators can read history even without permission to open the door.
+            if (isAdminFlag || hasOpenDoorPrivilege) {
                 Intent intent = new Intent(MainActivity.this, SafeActivity.class);
                 intent.putExtra("username", username);
                 intent.putExtra("user_id", currentUserId);
@@ -97,6 +98,10 @@ public class MainActivity extends AppCompatActivity implements DataSync.Listener
         buttonAccount.setOnClickListener(v -> showAccountDialog());
        // loadUserInfo(username);
         //sync.getUserByUsername(username);
+    }
+
+    protected DataSync createDataSync(InventoryStore inventoryStore, UserStore userStore) {
+        return new DataSync(this, inventoryStore, null, userStore);
     }
 
     //account button + sign out dialog

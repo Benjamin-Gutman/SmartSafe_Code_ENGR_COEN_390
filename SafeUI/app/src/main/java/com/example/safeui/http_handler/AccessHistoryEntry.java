@@ -12,6 +12,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -57,6 +58,21 @@ public final class AccessHistoryEntry {
 
     public long getTimestampMicros() {
         return timestampMicros;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        if (this == other) return true;
+        if (!(other instanceof AccessHistoryEntry)) return false;
+        AccessHistoryEntry entry = (AccessHistoryEntry) other;
+        return userId == entry.userId && Objects.equals(accessId, entry.accessId)
+                && Objects.equals(username, entry.username) && event.equals(entry.event)
+                && timestamp.equals(entry.timestamp);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(accessId, userId, username, event, timestamp);
     }
 
     public String getDisplayTime() {

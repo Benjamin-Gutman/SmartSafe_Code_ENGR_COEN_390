@@ -1,0 +1,11 @@
+{
+  "status": "ok",
+  "command": "getAccessList",
+  "access_history": [
+    {
+      "user_id": 4,
+      "changes_made": [],
+      "timestamp": "2026-11-26T18:00:00.123456Z"
+    }
+  ]
+}
