@@ -24,7 +24,14 @@ class Safe:
         self._blink_timer = None
         self._blink_on = False
 
+        self._lockout = False
+        self._lockout_timer = None
+
+        self._flash_active = False
+        self._flash_timer = None
+
         self._set_state(LOCKED if pins.door_is_closed() else OPEN)
+        self._update_light()                      
 
 # -- Public Functions -- #
 
@@ -33,7 +40,6 @@ class Safe:
 
         if self.state == OPEN:
             self.notify("door_opened")
-
 
         if self.state == ALARM:
             self.notify("door_opened")
@@ -48,6 +54,8 @@ class Safe:
             self._set_state(ALARM)
             self.notify("alarm", reason="Door opened while locked")
 
+        self._update_light()
+
     def door_closed(self):
         """ Defines logic for when door is closed """
 
@@ -57,9 +65,14 @@ class Safe:
             self.loop.cancel(self._relock_timer)
             self.loop.after(config.RELOCK_DELAY_SECONDS, self._relock_after_close)
 
+        self._update_light()
+
 
     def unlock(self, source):
         """ Unlocks door if it is closed and sets a timer """
+
+        if self._lockout:
+            return
         
         if self.state in (OPEN, UNLOCKED):
             return
@@ -81,9 +94,7 @@ class Safe:
 
             self._set_state(LOCKED)
             self.notify("locked")
-            
-            self.pins.set(config.LED_STRIP, False) # Turn light on for LIGHT_SECONDS
-            self.loop.after(config.LIGHT_SECONDS, self._light_off)
+            self._start_flash()
 
 
         return self.state == LOCKED
@@ -112,7 +123,14 @@ class Safe:
 
         if state == ALARM:
             self._blink()
+
+        if state == LOCKED:
+            self._lockout = True
+            self.loop.cancel(self._lockout_timer)
+            self._lockout_timer = self.loop.after(config.LOCKOUT_SECONDS, self._end_lockout)
+
         log.info("state: %s", state)
+
 
     def _relock_after_close(self):
         """ Checks if door was closed and locks automatically """
@@ -120,6 +138,7 @@ class Safe:
         if self.state == OPEN and self.pins.door_is_closed():
             self._set_state(LOCKED)
             self.notify("locked")
+            self._start_flash()
 
     def _blink(self):
         """ Flash red LED and sound buzzer """
@@ -142,11 +161,23 @@ class Safe:
         if self.state != ALARM:
             self.pins.set(config.BUZZER, False)
 
-    def _light_off(self):
-        """ Called by loof after time specified to turn off light """
-        self.pins.set(config.LED_STRIP, True)
+    def _update_light(self):
+        """ Sets the light. On while the door is open, or during the flash after locking """
 
+        light_on = self._flash_active or not self.pins.door_is_closed()
+        self.pins.set(config.LED_STRIP, not light_on)       
 
-    
+    def _start_flash(self):
+        """ Turn the light on for LIGHT_SECONDS after the safe locks """
 
-        
+        self._flash_active = True
+        self.loop.cancel(self._flash_timer)
+        self._flash_timer = self.loop.after(config.LIGHT_SECONDS, self._end_flash)
+        self._update_light()
+
+    def _end_flash(self):
+        self._flash_active = False
+        self._update_light()
+
+    def _end_lockout(self):
+        self._lockout = False

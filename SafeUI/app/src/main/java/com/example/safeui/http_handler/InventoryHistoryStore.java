@@ -49,12 +49,8 @@ public class InventoryHistoryStore implements DataSync.HistoryLocalStore
         replaceHistory(items, itemId);
     }
 
-    private void replaceHistory(
-            List<Models.InventoryHistoryItem> items,
-            Integer itemId)
-    {
-        List<Models.InventoryHistoryItem> prepared =
-                Models.prepareHistory(items, itemId);
+    private void replaceHistory(List<Models.InventoryHistoryItem> items, Integer itemId) {
+        List<Models.InventoryHistoryItem> prepared = Models.prepareHistory(items, itemId);
 
         SQLiteDatabase db = helper.getWritableDatabase();
 

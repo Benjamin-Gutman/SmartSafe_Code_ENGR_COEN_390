@@ -46,7 +46,6 @@ public class MainActivity extends AppCompatActivity implements DataSync.Listener
         sync = createDataSync(inventoryStore, userStore);
 
         Button buttonInventory = findViewById(R.id.buttonInventory);
-        Button buttonUserHistory = findViewById(R.id.buttonUserHistory);
         Button buttonOpenSafe = findViewById(R.id.buttonOpenSafe);
         Button buttonAccount = findViewById(R.id.buttonAccount);
 
@@ -65,8 +64,6 @@ public class MainActivity extends AppCompatActivity implements DataSync.Listener
             intent.putExtra("user_id", currentUserId);
             startActivity(intent);
         });
-
-        buttonUserHistory.setOnClickListener(v -> Toast.makeText(this, "User history screen coming next.", Toast.LENGTH_SHORT).show());
 
         //Open safe button
         buttonOpenSafe.setOnClickListener(v -> {
@@ -99,7 +96,8 @@ public class MainActivity extends AppCompatActivity implements DataSync.Listener
             }
         });
         buttonAccount.setOnClickListener(v -> showAccountDialog());
-        sync.getUserByUsername(username);
+       // loadUserInfo(username);
+        //sync.getUserByUsername(username);
     }
 
     protected DataSync createDataSync(InventoryStore inventoryStore, UserStore userStore) {
@@ -149,6 +147,7 @@ public class MainActivity extends AppCompatActivity implements DataSync.Listener
         if (safeAlertBanner != null) {
             safeAlertBanner.onResume();
         }
+        loadUserInfo(username);
     }
 
     @Override
@@ -163,6 +162,23 @@ public class MainActivity extends AppCompatActivity implements DataSync.Listener
     @Override 
     public void onError(String message){
         Toast.makeText(this,   "ERROR: "+message, Toast.LENGTH_SHORT).show();
+        new AlertDialog.Builder(this)
+                .setTitle("Server Error")
+                .setMessage(message)
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    public void loadUserInfo(String username){
+        //reset everything every time
+        isAdminFlag = false;
+        hasOpenDoorPrivilege = false;
+        userInfoLoaded = false;
+        currentUserId = -1;
+
+        sync.getUserByUsername(username);
+
+
     }
 
 }

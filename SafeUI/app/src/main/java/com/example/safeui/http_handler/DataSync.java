@@ -23,7 +23,7 @@ public class DataSync
 
     public interface UserLocalStore {
         void upsert(Models.User user);
-        void remove(int userID);
+        void remove(String username);
         void replaceAll(List<Models.User> users);
     }
 
@@ -211,6 +211,8 @@ public class DataSync
         run(Commands.getStatus());
     }
 
+    public void setDoorPin(int pin) {run(Commands.setDoorPin(pin));}
+
     // ---- Internals ----
 
     private void run(String commandLine)
@@ -325,12 +327,14 @@ public class DataSync
                 break;
 
             case "deleteUser":
+                if (userStore != null) {
+                    Models.User deletedUser = reply.asUser();
 
-                if (userStore !=null && reply.user_id != null)
-                {
-                    userStore.remove(reply.user_id);
+                    if (deletedUser != null && deletedUser.username != null) {
+                        userStore.remove(deletedUser.username);
+                    }
                 }
-                    
+
                 break;
 
             default:
