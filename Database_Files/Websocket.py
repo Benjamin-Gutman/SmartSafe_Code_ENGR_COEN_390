@@ -330,6 +330,8 @@ def execute(args: argparse.Namespace, parser: SocketArgumentParser) -> dict:
             return ok(cmd, message="User Password  updated", user=user_to_dict(user))
 
         if cmd == "deleteUser":
+            if args.user_id == 1:                                
+                return error(f"User {args.user_id} cannot be deleted", cmd)
             deleted = db_helper.delete_user(db, args.user_id)
             if not deleted:
                 return error(f"User {args.user_id} not found", cmd)

@@ -7,6 +7,8 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
 import static org.junit.Assert.*;
 
 public class AccessHistoryEntryTest {
@@ -45,6 +47,20 @@ public class AccessHistoryEntryTest {
         assertEquals(2, items.get(0).userId);
         assertEquals(1, items.get(1).userId);
         assertEquals(3, items.get(2).userId);
+    }
+
+    @Test public void displaysTheAccessTimeInTheDeviceTimeZone() {
+        TimeZone previousZone = TimeZone.getDefault();
+        Locale previousLocale = Locale.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/Toronto"));
+            Locale.setDefault(Locale.US);
+            AccessHistoryEntry item = parse("[" + event(4, "2026-11-26T18:00:00.123456Z") + "]").get(0);
+            assertEquals("Nov 26, 2026, 13:00:00 EST", item.getDisplayTime());
+        } finally {
+            TimeZone.setDefault(previousZone);
+            Locale.setDefault(previousLocale);
+        }
     }
 
     @Test public void usesRecordedActorBeforeCurrentUserNameLookup() {
