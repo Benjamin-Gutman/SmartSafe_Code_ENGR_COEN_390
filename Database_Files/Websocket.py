@@ -7,7 +7,7 @@ import pydantic
 from contextlib import contextmanager
 from pydantic import BaseModel
 from argparseCommands import SocketArgumentParser, CommandError, build_command_parser
-from datetime import datetime
+from datetime import datetime, timezone
 
 import websockets
 from websockets.sync.client import connect
@@ -23,7 +23,6 @@ from Schemas.Access_History import AccessHistoryCreate, AccessHistoryDelete, Acc
  
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
-tempAccessHistory = AccessHistoryCreate(user_id=0, changes_made=[], timestamp=datetime.now())
 
 class Status(BaseModel):
     isLocked: bool = True
@@ -76,148 +75,58 @@ def session_scope():
     session = SessionLocal()
     try:
         yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
     finally:
         session.close()
 
 
-# def sync_inventory(db, items: list[Inventory]) -> list[InventoryHistory]:
+def sync_inventory(db, items: list[Inventory], user_id: int | None = None) -> list[InventoryHistoryResponse]:
+    # Validate the complete frame before changing anything. Duplicate barcodes
+    # keep the last reported quantity, as in the original scanner protocol.
+    incoming_by_barcode = {}
+    for item in items:
+        if not item.item_barcode or item.quantity < 0:
+            raise ValueError("Scanned items need a barcode and a nonnegative quantity")
+        incoming_by_barcode[item.item_barcode] = item
+    existing_by_barcode = {item.item_barcode: item for item in db_helper.get_all_inventory(db)}
+    history = []
 
-#     history: list[InventoryHistory] = []
-
-#     # DatabaseHelper has no lookup by barcode, so index the existing items once.
-#     existing_by_barcode = {
-#         item.item_barcode: item for item in db_helper.get_all_inventory(db)
-#     }
-
-#     for incoming in items:
-#         existing = existing_by_barcode.get(incoming.item_barcode)
-
-#         if existing is not None:
-#             if incoming.quantity == existing.quantity:
-#                 continue
-
-#             # Remember which history rows already exist so only the new ones are returned.
-#             known_ids = {
-#                 h.history_id for h in db_helper.get_inventory_history(db, existing.item_id)
-#             }
-#             updated = db_helper.update_inventory(
-#                 db,
-#                 existing.item_id,
-#                 InventoryUpdate(
-#                     item_id=existing.item_id,
-#                     item_barcode=existing.item_barcode,
-#                     item_name=existing.item_name,
-#                     quantity=incoming.quantity,
-#                 ),
-#             )
-#             if updated is None:  # deleted by someone else mid-run
-#                 existing_by_barcode.pop(incoming.item_barcode, None)
-#                 continue
-
-#             history.extend(
-#                 h
-#                 for h in db_helper.get_inventory_history(db, updated.item_id)
-#                 if h.history_id not in known_ids
-#             )
-#         else:
-#             new_item = db_helper.create_inventory(
-#                 db,
-#                 InventoryCreate(
-#                     item_barcode=incoming.item_barcode,
-#                     item_name="",  # required by the schema, left blank on purpose
-#                     quantity=incoming.quantity,
-#                 ),
-#             )
-#             # Register it so a repeated barcode later in the list updates this
-#             # item instead of creating a duplicate.
-#             existing_by_barcode[new_item.item_barcode] = new_item
-
-#             # A brand new item has no history other than what create_inventory just wrote.
-#             history.extend(db_helper.get_inventory_history(db, new_item.item_id))
-
-#     return history
-
-def sync_inventory(db, items: list[Inventory]) -> list[InventoryHistory]:
-
-    history: list[InventoryHistory] = []
-
-    # DatabaseHelper has no lookup by barcode, so index the existing items once.
-    existing_by_barcode = {
-        item.item_barcode: item for item in db_helper.get_all_inventory(db)
-    }
-    scanned_barcodes: set[str] = set()
-
-    def set_quantity(existing, quantity: int) -> None:
-        """Set an existing item's quantity and collect the history rows the database writes."""
+    def set_quantity(existing, quantity):
         if quantity == existing.quantity:
             return
-
-        # Remember which history rows already exist so only the new ones are returned.
-        known_ids = {
-            h.history_id for h in db_helper.get_inventory_history(db, existing.item_id)
-        }
         updated = db_helper.update_inventory(
-            db,
-            existing.item_id,
-            InventoryUpdate(
-                item_id=existing.item_id,
-                item_barcode=existing.item_barcode,
-                item_name=existing.item_name,
-                quantity=quantity,
-            ),
-        )
-        if updated is None:  # deleted by someone else mid-run
-            existing_by_barcode.pop(existing.item_barcode, None)
-            return
+            db, existing.item_id,
+            InventoryUpdate(item_id=existing.item_id, item_barcode=existing.item_barcode,
+                            item_name=existing.item_name, quantity=quantity),
+            user_id=user_id, commit=False, history_events=history)
+        if updated is not None:
+            existing_by_barcode[existing.item_barcode] = updated
 
-        history.extend(
-            h
-            for h in db_helper.get_inventory_history(db, updated.item_id)
-            if h.history_id not in known_ids
-        )
-
-    for incoming in items:
-        scanned_barcodes.add(incoming.item_barcode)
-        existing = existing_by_barcode.get(incoming.item_barcode)
-
+    for barcode, incoming in incoming_by_barcode.items():
+        existing = existing_by_barcode.get(barcode)
         if existing is not None:
             set_quantity(existing, incoming.quantity)
-        else:
+        elif incoming.quantity > 0:
             new_item = db_helper.create_inventory(
-                db,
-                InventoryCreate(
-                    item_barcode=incoming.item_barcode,
-                    item_name="",  # required by the schema, left blank on purpose
-                    quantity=incoming.quantity,
-                ),
-            )
-            # Register it so a repeated barcode later in the list updates this
-            # item instead of creating a duplicate.
-            existing_by_barcode[new_item.item_barcode] = new_item
-
-            # A brand new item has no history other than what create_inventory just wrote.
-            history.extend(db_helper.get_inventory_history(db, new_item.item_id))
-
-    # Anything in the inventory that wasn't scanned is set to 0.
-    # list() because set_quantity can remove entries from the dict.
+                db, InventoryCreate(item_barcode=barcode, item_name="", quantity=incoming.quantity),
+                user_id=user_id, commit=False, history_events=history)
+            existing_by_barcode[barcode] = new_item
     for barcode, existing in list(existing_by_barcode.items()):
-        if barcode not in scanned_barcodes:
+        if barcode not in incoming_by_barcode:
             set_quantity(existing, 0)
-
     return history
 
-def createAccess(inv: InventoryResponse, userID: int):
-    with session_scope() as db:
-        history = db_helper.get_inventory_history(db, inv.item_id)
-        histories = [InventoryHistory.model_validate(r.model_dump()) for r in history]
-        slimdHistories = [histories[-1]]
-        newAccess = AccessHistoryCreate
-        newAccess.user_id = userID
-        newAccess.changes_made = slimdHistories
-        newAccess.timestamp = datetime.now()
-        temp = db_helper.create_access_history(db, newAccess)
-        return
- 
+
+def _record_inventory_access(db, user_id, changes):
+    # Use the exact newly inserted history rows, never an item's previous event.
+    access = AccessHistoryCreate(user_id=user_id if user_id is not None else 0,
+                                 changes_made=changes, timestamp=datetime.now(timezone.utc))
+    return db_helper.create_access_history(db, access, commit=False)
+
+
 # Command execution
 def execute(args: argparse.Namespace, parser: SocketArgumentParser) -> dict:
     cmd = args.command
@@ -228,18 +137,22 @@ def execute(args: argparse.Namespace, parser: SocketArgumentParser) -> dict:
     with session_scope() as db:
         # Inventory Database, one  one word cmd will default to Inventory
         if cmd == "create":
+            changes = []
             item = db_helper.create_inventory(
-                db, InventoryCreate(item_name=args.name, quantity=args.quantity, item_barcode=args.barcode)
+                db, InventoryCreate(item_name=args.name, quantity=args.quantity, item_barcode=args.barcode),
+                user_id=args.user_id, commit=False, history_events=changes
             )
-            createAccess(item, args.user_id)
+            _record_inventory_access(db, args.user_id, changes)
             return ok(cmd, message="Item created", inventory=item_to_dict(item))
  
         if cmd in ("add", "remove"):
             func = db_helper.add_to_inventory if cmd == "add" else db_helper.remove_from_inventory
-            item = func(db, args.item_id, args.quantity)
+            changes = []
+            item = func(db, args.item_id, args.quantity, user_id=args.user_id,
+                        commit=False, history_events=changes)
             if item is None:
                 return error(f"Item {args.item_id} not found", cmd)
-            createAccess(item, args.user_id)
+            _record_inventory_access(db, args.user_id, changes)
             return ok(cmd, message=f"Quantity {cmd}ed", inventory=item_to_dict(item))
  
         if cmd == "get":
@@ -256,17 +169,21 @@ def execute(args: argparse.Namespace, parser: SocketArgumentParser) -> dict:
             update = InventoryUpdate(
                 item_id=args.item_id, item_name=args.name, quantity=args.quantity, item_barcode=args.barcode
             )
-            item = db_helper.update_inventory(db, args.item_id, update)
+            changes = []
+            item = db_helper.update_inventory(db, args.item_id, update, user_id=args.user_id,
+                                              commit=False, history_events=changes)
             if item is None:
                 return error(f"Item {args.item_id} not found", cmd)
-            createAccess(item, args.user_id)
+            _record_inventory_access(db, args.user_id, changes)
             return ok(cmd, message="Item updated", inventory=item_to_dict(item))
  
         if cmd == "delete":
-            deleted = db_helper.delete_inventory(db, args.item_id)
+            changes = []
+            deleted = db_helper.delete_inventory(db, args.item_id, user_id=args.user_id,
+                                                 commit=False, history_events=changes)
             if deleted == None:
                 return error(f"Item {args.item_id} not found", cmd)
-            createAccess(deleted, args.user_id)
+            _record_inventory_access(db, args.user_id, changes)
             return ok(cmd, message=f"Item {args.item_id} deleted", item_id=args.item_id)
  
         if cmd == "history":
@@ -394,27 +311,31 @@ def execute(args: argparse.Namespace, parser: SocketArgumentParser) -> dict:
 #--------------------------------------------------------------------
 
 #HW communication
-        if cmd == "giveStatus": #will be changed later when scanning is implemented
-            if args.isLocked == False and doorStatus.isLocked == True:
-                if hasattr(args, "user_id") and args.user_id is not None:
-                    tempAccessHistory.user_id = args.user_id
-                else: 
-                    return error("no user specified on unlock", cmd)
-                
+        if cmd == "giveStatus":
+            # Status and scans can arrive independently. The scanner now sends
+            # the user captured for its own access, instead of a shared last user.
             doorStatus.isLocked = args.isLocked
             doorStatus.isOpen = args.isOpen
             doorStatus.alarm = args.alarm
             return ok(cmd, message="status updated")
 
-        if cmd=="scanResult":
-            response = json.loads(args.results)
-            #items = [Inventory.model_validate(d) for d in response["inventory"]]
-            items = [Inventory.model_validate({"item_name": "", **d}) for d in response["list"]]
-            history = sync_inventory(db, items)
-            tempAccessHistory.changes_made = history
-            tempAccessHistory.timestamp = datetime.now()
-            db_helper.create_access_history(db, tempAccessHistory)
-            return ok(cmd, message="Inventory synced", history=[h.model_dump(mode="json") for h in history],)
+        if cmd == "scanResult":
+            response = json.loads(args.results or "{}")
+            if not isinstance(response, dict) or not isinstance(response.get("list"), list):
+                raise ValueError("scanResult must contain a list array")
+            items = [Inventory.model_validate({"item_name": "", **item}) for item in response["list"]]
+            actor_id = args.user_id
+            if actor_id is not None and actor_id < 0:
+                raise ValueError("Scanned actor ID cannot be negative")
+            if actor_id == 0:
+                actor_id = None
+            if actor_id is not None and db_helper.get_user(db, actor_id) is None:
+                # The account may have been deleted while the camera was busy.
+                actor_id = None
+            history = sync_inventory(db, items, user_id=actor_id)
+            _record_inventory_access(db, actor_id, history)
+            return ok(cmd, message="Inventory synced",
+                      history=[item.model_dump(mode="json") for item in history])
 
         if cmd == "validatePin":
             name = db_helper.get_user(db, 1).username
@@ -511,8 +432,8 @@ async def main(host: str, port: int) -> None:
         await asyncio.Future()  # run forever
 
 
-try:
-    # syncStatus() #only run when testing with HW program
-    asyncio.run(main("0.0.0.0", 8765))
-except KeyboardInterrupt:
-    print("Server stopped")
+if __name__ == "__main__":
+    try:
+        asyncio.run(main("0.0.0.0", 8765))
+    except KeyboardInterrupt:
+        print("Server stopped")

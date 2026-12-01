@@ -14,6 +14,7 @@ from .websocket.client import Client
 from .websocket.server import Server
 from .hw_drivers.camera import make_camera
 from .hw_drivers.keypad import Keypad
+from .scan_actor import ScanActorTracker
 
 log = logging.getLogger("hw")
 
@@ -40,11 +41,16 @@ def main():
     loop = Loop()
     camera = make_camera(loop)
     client = Client()
+    scan_actors = ScanActorTracker()
 
 
    # -- Create callback functions for notification and behavior on scan or on keypad result -- #
     
     def notify(event, **details):
+        if event == "unlocked":
+            scan_actors.unlocked(details.get("source"))
+        elif event == "alarm":
+            scan_actors.clear()
         
         if event == "scan":
 
@@ -55,17 +61,19 @@ def main():
         log.info("event: %s %s", event, details)
         client.send_event(event, status=safe.status(), **details)
 
-        if event == "locked" and camera:
-            camera.scan(on_scan)
+        if event == "locked":
+            finished = scan_actors.finish_access(on_scan)
+            if camera and not camera.scan(finished):
+                log.warning("camera busy; scan for completed access was not started")
 
          
-    def on_scan(inventory):
+    def on_scan(inventory, user_id=None):
         """ Runs in the loop's thread when a scan finishes """
         if inventory is None:   
             log.warning("scan failed")
             return
 
-        notify("scan", inventory=inventory)
+        notify("scan", inventory=inventory, user_id=user_id)
 
     def handle_keypad():
         while (password := keypad.read_password()) is not None:

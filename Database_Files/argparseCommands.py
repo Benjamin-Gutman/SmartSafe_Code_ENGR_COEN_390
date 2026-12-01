@@ -162,6 +162,8 @@ def build_command_parser() -> SocketArgumentParser:
 
     p = sub.add_parser("scanResult", help= "give safe status", formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("-results")
+    p.add_argument("-user_id", "--user_id", type=int, default=None,
+                   help="actor captured when this scan was started; 0 means unknown")
 
     p = sub.add_parser("validatePin", help= "give safe status", formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("-pin")

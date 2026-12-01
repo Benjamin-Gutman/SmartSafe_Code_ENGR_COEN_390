@@ -1,8 +1,6 @@
 import logging
 import json
 
-from ..safe_state_machine import Safe
-
 log = logging.getLogger("hw")
 
 def build_command(event, status=None, details=None):
@@ -15,7 +13,9 @@ def build_command(event, status=None, details=None):
        items = [{"item_barcode": item.item_barcode, "quantity": item.quantity} for item in inventory]
        
        payload = json.dumps({"list": items})
-       return f"scanResult -results {json.dumps(payload)}"
+       actor = details.get("user_id")
+       actor = actor if isinstance(actor, int) and not isinstance(actor, bool) and actor > 0 else 0
+       return f"scanResult -results {json.dumps(payload)} -user_id {actor}"
 
 
     if event == "keypad":

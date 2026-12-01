@@ -40,6 +40,10 @@ class InventoryHistoryModel(Base):
     item_name: Mapped[str] = mapped_column(String(100), nullable=False)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     action: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Snapshot the actor so account renames/deletion do not change old events.
+    # No cascading user foreign key: inventory history must survive user deletion.
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    username: Mapped[str | None] = mapped_column(String(50), nullable=True)
     timestamp: Mapped[datetime] = mapped_column(
         UTCDateTime(),
         nullable=False,

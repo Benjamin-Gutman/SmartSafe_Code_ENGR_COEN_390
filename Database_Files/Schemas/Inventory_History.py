@@ -8,6 +8,9 @@ class InventoryHistory(BaseModel):
     quantity: int
     action: str
     timestamp: datetime
+    history_id: int | None = None
+    user_id: int | None = None
+    username: str | None = None
 
 class InventoryHistoryResponse(InventoryHistory):
     model_config = ConfigDict(from_attributes=True)

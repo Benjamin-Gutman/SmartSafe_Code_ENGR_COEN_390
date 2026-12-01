@@ -6,3 +6,4 @@
 /SafeUI.zip
 __pycache__/
 *.py[cod]
+.inventory-history-backups/

@@ -1,5 +1,6 @@
 
 from sqlalchemy import select
+from history_migration import migrate_inventory_history_actors
 from sqlalchemy.orm import Session
 
 from Database import Base, engine
@@ -17,58 +18,86 @@ from Schemas.Access_History import AccessHistory, AccessHistoryCreate, AccessHis
 
 def create_tables() -> None:
     Base.metadata.create_all(bind=engine)
+    migrate_inventory_history_actors(engine)
 
 
-def create_inventory(db: Session, item: InventoryCreate) -> InventoryResponse:
+def _history_actor(db: Session, user_id: int | None) -> tuple[int | None, str | None]:
+    if user_id is None:
+        return None, None
+    if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
+        raise ValueError("Inventory actor must be a positive user ID")
+    user = db.execute(select(UserModel.user_id, UserModel.username).where(
+        UserModel.user_id == user_id
+    )).one_or_none()
+    if user is None:
+        raise ValueError(f"Inventory actor {user_id} does not exist")
+    return user.user_id, user.username
+
+
+def _inventory_result(db, item, commit):
+    db.flush()
+    result = InventoryResponse.model_validate(item)
+    if commit:
+        db.commit()
+    return result
+
+
+def _capture_history(db, item, action, user_id, history_events):
+    event = record_history(db, item, action, user_id=user_id)
+    if history_events is not None:
+        history_events.append(event)
+
+
+def create_inventory(db: Session, item: InventoryCreate, user_id: int | None = None,
+                     *, commit=True, history_events=None) -> InventoryResponse:
+    _history_actor(db, user_id)
     if item.quantity <= 0:
         raise ValueError("Initial inventory quantity must be greater than zero")
-
-    inventory_item = InventoryModel(item_name=item.item_name, quantity=item.quantity, item_barcode = item.item_barcode)
+    inventory_item = InventoryModel(item_name=item.item_name or "", quantity=item.quantity,
+                                    item_barcode=item.item_barcode)
     db.add(inventory_item)
     db.flush()
-    record_history(db, inventory_item, "add")
-    db.commit()
-    db.refresh(inventory_item)
-    return InventoryResponse.model_validate(inventory_item)
+    _capture_history(db, inventory_item, "add", user_id, history_events)
+    return _inventory_result(db, inventory_item, commit)
 
 
-def add_to_inventory(db: Session, item_id: int, quantity: int) -> InventoryResponse | None:
+def add_to_inventory(db: Session, item_id: int, quantity: int, user_id: int | None = None,
+                     *, commit=True, history_events=None) -> InventoryResponse | None:
     if quantity < 0:
         raise ValueError("Quantity to add cannot be negative")
-    return change_inventory_quantity(db, item_id, quantity)
+    return change_inventory_quantity(db, item_id, quantity, user_id,
+                                     commit=commit, history_events=history_events)
 
 
-def remove_from_inventory(db: Session, item_id: int, quantity: int) -> InventoryResponse | None:
+def remove_from_inventory(db: Session, item_id: int, quantity: int, user_id: int | None = None,
+                          *, commit=True, history_events=None) -> InventoryResponse | None:
     if quantity < 0:
         raise ValueError("Quantity to remove cannot be negative")
-    return change_inventory_quantity(db, item_id, -quantity)
+    return change_inventory_quantity(db, item_id, -quantity, user_id,
+                                     commit=commit, history_events=history_events)
 
 
-def change_inventory_quantity(db: Session, item_id: int, quantity_change: int) -> InventoryResponse | None:
-    if quantity_change == 0:
-        return get_inventory(db, item_id)
-
+def change_inventory_quantity(db: Session, item_id: int, quantity_change: int,
+                              user_id: int | None = None, *, commit=True,
+                              history_events=None) -> InventoryResponse | None:
+    _history_actor(db, user_id)
     inventory_item = db.get(InventoryModel, item_id)
     if inventory_item is None:
         return None
-
+    if quantity_change == 0:
+        return InventoryResponse.model_validate(inventory_item)
     new_quantity = inventory_item.quantity + quantity_change
     if new_quantity < 0:
         raise ValueError("Cannot remove more items than are in the safe")
-
-    action = "add" if quantity_change > 0 else "remove"
     inventory_item.quantity = new_quantity
-    record_history(db, inventory_item, action)
-    db.commit()
-    db.refresh(inventory_item)
-    return InventoryResponse.model_validate(inventory_item)
+    _capture_history(db, inventory_item, "add" if quantity_change > 0 else "remove",
+                     user_id, history_events)
+    return _inventory_result(db, inventory_item, commit)
 
 
 def get_inventory(db: Session, item_id: int) -> InventoryResponse | None:
     item = db.get(InventoryModel, item_id)
-    if item is None:
-        return item
-    return InventoryResponse.model_validate(item)
+    return None if item is None else InventoryResponse.model_validate(item)
 
 
 def get_all_inventory(db: Session) -> list[InventoryResponse]:
@@ -76,64 +105,72 @@ def get_all_inventory(db: Session) -> list[InventoryResponse]:
     return [InventoryResponse.model_validate(item) for item in db.scalars(statement)]
 
 
-def update_inventory(db: Session, item_id: int, item: InventoryUpdate) -> InventoryResponse | None:
+def update_inventory(db: Session, item_id: int, item: InventoryUpdate,
+                     user_id: int | None = None, *, commit=True,
+                     history_events=None) -> InventoryResponse | None:
+    _history_actor(db, user_id)
     if item.quantity < 0:
         raise ValueError("Inventory quantity cannot be negative")
-
     inventory_item = db.get(InventoryModel, item_id)
     if inventory_item is None:
         return None
-
     quantity_change = item.quantity - inventory_item.quantity
-    if (
-        quantity_change == 0
-        and item.item_name == inventory_item.item_name
-        and item.item_barcode == inventory_item.item_barcode
-    ):
+    name = inventory_item.item_name if item.item_name is None else item.item_name
+    if (quantity_change == 0 and name == inventory_item.item_name
+            and item.item_barcode == inventory_item.item_barcode):
         return InventoryResponse.model_validate(inventory_item)
-
-    inventory_item.item_name = item.item_name
+    inventory_item.item_name = name or ""
     inventory_item.quantity = item.quantity
     inventory_item.item_barcode = item.item_barcode
     if quantity_change != 0:
-        action = "add" if quantity_change > 0 else "remove"
-        record_history(db, inventory_item, action)
-    db.commit()
-    db.refresh(inventory_item)
-    return InventoryResponse.model_validate(inventory_item)
+        _capture_history(db, inventory_item, "add" if quantity_change > 0 else "remove",
+                         user_id, history_events)
+    return _inventory_result(db, inventory_item, commit)
 
 
-def delete_inventory(db: Session, item_id: int) -> bool:
+def delete_inventory(db: Session, item_id: int, user_id: int | None = None,
+                     *, commit=True, history_events=None) -> InventoryResponse | None:
+    _history_actor(db, user_id)
     inventory_item = db.get(InventoryModel, item_id)
     if inventory_item is None:
         return None
-
-    record_history(db, inventory_item, "delete")
+    result = InventoryResponse.model_validate(inventory_item)
+    _capture_history(db, inventory_item, "delete", user_id, history_events)
     db.delete(inventory_item)
-    db.commit()
-    return inventory_item
+    db.flush()
+    if commit:
+        db.commit()
+    return result
 
 
 def get_inventory_history(db: Session, item_id: int | None = None) -> list[InventoryHistoryResponse]:
     statement = select(InventoryHistoryModel)
     if item_id is not None:
         statement = statement.where(InventoryHistoryModel.item_id == item_id)
-    statement = statement.order_by(
-        InventoryHistoryModel.timestamp, InventoryHistoryModel.history_id
-    )
-    return [InventoryHistoryResponse.model_validate(item) for item in db.scalars(statement)]
+    statement = statement.order_by(InventoryHistoryModel.timestamp, InventoryHistoryModel.history_id)
+    result = [InventoryHistoryResponse.model_validate(item) for item in db.scalars(statement)]
+    # A pre-existing actor ID can be resolved without guessing an actor for null IDs.
+    missing_names = {item.user_id for item in result if item.user_id and not item.username}
+    if missing_names:
+        names = dict(db.execute(select(UserModel.user_id, UserModel.username).where(
+            UserModel.user_id.in_(missing_names)
+        )).all())
+        for item in result:
+            if item.user_id and not item.username:
+                item.username = names.get(item.user_id)
+    return result
 
 
-def record_history(db: Session, item: InventoryModel, action: str) -> None:
-    db.add(
-        InventoryHistoryModel (
-            item_id = item.item_id,
-            item_barcode = item.item_barcode,
-            item_name = item.item_name,
-            quantity = item.quantity,
-            action = action,
-        )
-    )
+def record_history(db: Session, item: InventoryModel, action: str,
+                   user_id: int | None = None) -> InventoryHistoryResponse:
+    actor_id, actor_name = _history_actor(db, user_id)
+    event = InventoryHistoryModel(item_id=item.item_id, item_barcode=item.item_barcode,
+                                  item_name=item.item_name or "", quantity=item.quantity,
+                                  action=action, user_id=actor_id, username=actor_name)
+    db.add(event)
+    db.flush()
+    return InventoryHistoryResponse.model_validate(event)
+
 
 def create_user(db: Session, user: UserCreate) -> UserResponse:
     db_user = UserModel(
@@ -242,7 +279,8 @@ def verify_login(db: Session, user: UserLogin) -> bool:
         return None #set like this to differenciate an inexistent user from a wrong password
     return db_user.password == user.password
 
-def create_access_history(db: Session, access_history: AccessHistoryCreate) -> AccessHistoryResponse:
+def create_access_history(db: Session, access_history: AccessHistoryCreate,
+                          *, commit=True) -> AccessHistoryResponse:
 
     changes = [
         change.model_dump(mode="json")
@@ -255,9 +293,11 @@ def create_access_history(db: Session, access_history: AccessHistoryCreate) -> A
         timestamp=access_history.timestamp,
     )
     db.add(db_access_history)
-    db.commit()
-    db.refresh(db_access_history)
-    return AccessHistoryResponse.model_validate(db_access_history)
+    db.flush()
+    result = AccessHistoryResponse.model_validate(db_access_history)
+    if commit:
+        db.commit()
+    return result
 
 
 def get_access_history(db: Session, access_id: int) -> AccessHistoryResponse | None:
