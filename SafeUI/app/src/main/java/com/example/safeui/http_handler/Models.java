@@ -105,7 +105,7 @@ public class Models
         for (InventoryHistoryItem item : result)
         {
             if (item == null || item.item_id == null || item.item_id <= 0
-                    || item.item_name == null || item.item_name.trim().isEmpty()
+                    || item.item_name == null
                     || item.quantity == null || item.quantity < 0
                     || !("add".equals(item.action) || "remove".equals(item.action) || "delete".equals(item.action)))
                 throw new IllegalArgumentException("Invalid inventory history entry");
