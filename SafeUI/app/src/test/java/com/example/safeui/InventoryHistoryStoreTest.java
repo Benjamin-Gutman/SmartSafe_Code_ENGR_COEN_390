@@ -168,6 +168,28 @@ public class InventoryHistoryStoreTest
         assertNull(store.getForItem(2).get(0).username);
     }
 
+    private void recreatePreBarcodeTables(SQLiteDatabase db)
+    {
+        db.execSQL("ALTER TABLE inventory RENAME TO inventory_before_migration");
+        db.execSQL("CREATE TABLE inventory (item_id INTEGER PRIMARY KEY, "
+                + "item_name TEXT NOT NULL COLLATE NOCASE UNIQUE, "
+                + "description TEXT NOT NULL DEFAULT '', "
+                + "quantity INTEGER NOT NULL DEFAULT 0 CHECK(quantity >= 0))");
+        db.execSQL("INSERT INTO inventory(item_id,item_name,description,quantity) "
+                + "SELECT item_id,item_name,description,quantity FROM inventory_before_migration");
+        db.execSQL("DROP TABLE inventory_before_migration");
+
+        db.execSQL("ALTER TABLE inventory_history RENAME TO inventory_history_before_migration");
+        db.execSQL("CREATE TABLE inventory_history (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                + "item_id INTEGER, item_name TEXT NOT NULL, username TEXT NOT NULL, "
+                + "action TEXT NOT NULL, quantity_change INTEGER NOT NULL, event_time TEXT NOT NULL)");
+        db.execSQL("INSERT INTO inventory_history "
+                + "(id,item_id,item_name,username,action,quantity_change,event_time) "
+                + "SELECT id,item_id,item_name,username,action,quantity_change,event_time "
+                + "FROM inventory_history_before_migration");
+        db.execSQL("DROP TABLE inventory_history_before_migration");
+    }
+
     @Test
     public void versionFiveUpgradeAddsActorWithoutLosingCachedEvents()
     {
@@ -182,11 +204,12 @@ public class InventoryHistoryStoreTest
                         + "(item_id,item_name,quantity,action,timestamp,timestamp_micros,source_order) "
                         + "VALUES(1,'Passport',3,'remove',?,?,0)",
                 new Object[]{event.timestamp, event.getTimestampMicros()});
+        recreatePreBarcodeTables(db);
         db.setVersion(5);
         helper.close();
         helper = new DatabaseHelper(RuntimeEnvironment.getApplication());
         store = new InventoryHistoryStore(helper);
-        assertEquals(6, helper.getReadableDatabase().getVersion());
+        assertEquals(13, helper.getReadableDatabase().getVersion());
         assertEquals(1, store.getAll().size());
         assertEquals(Integer.valueOf(3), store.getAll().get(0).quantity);
         assertNull(store.getAll().get(0).username);
@@ -196,8 +219,8 @@ public class InventoryHistoryStoreTest
     public void serverRefreshLeavesLegacyNamesAndRecordedAmountsAvailable()
     {
         helper.getWritableDatabase().execSQL("INSERT INTO inventory_history "
-                + "(item_id,item_name,username,action,quantity_change,event_time) "
-                + "VALUES(1,'Passport','JJ','REMOVED',2,'2026-11-11 18:00:00')");
+                + "(item_id,item_name,username,action,quantity_change,item_barcode,event_time) "
+                + "VALUES(1,'Passport','JJ','REMOVED',2,'CODE','2026-11-11 18:00:00')");
         store.replaceAllHistory(snapshot());
         store.replaceAllHistory(Collections.emptyList());
         List<InventoryHistoryStore.LegacyHistoryItem> legacy = store.getLegacyHistory();
@@ -214,15 +237,16 @@ public class InventoryHistoryStoreTest
         SQLiteDatabase db = helper.getWritableDatabase();
         db.execSQL("INSERT INTO users(username,password_hash,password_salt) VALUES('JJ','hash','salt')");
         db.execSQL("INSERT INTO inventory(item_id,item_name,quantity) VALUES(1,'Passport',5)");
-        db.execSQL("INSERT INTO inventory_history(item_id,item_name,username,action,quantity_change,event_time) "
-                + "VALUES(1,'Passport','JJ','add',5,'2026-11-11 18:00:00')");
+        db.execSQL("INSERT INTO inventory_history(item_id,item_name,username,action,quantity_change,item_barcode,event_time) "
+                + "VALUES(1,'Passport','JJ','add',5,'CODE','2026-11-11 18:00:00')");
         db.execSQL("DROP TABLE inventory_history_cache");
+        recreatePreBarcodeTables(db);
         db.setVersion(4);
         helper.close();
 
         helper = new DatabaseHelper(RuntimeEnvironment.getApplication());
         store = new InventoryHistoryStore(helper);
-        assertEquals(6, helper.getReadableDatabase().getVersion());
+        assertEquals(13, helper.getReadableDatabase().getVersion());
         assertTrue(helper.hasUsers());
         try (Cursor cursor = helper.getInventory()) { assertEquals(1, cursor.getCount()); }
         try (Cursor cursor = helper.getReadableDatabase().rawQuery("SELECT * FROM inventory_history", null))

@@ -72,6 +72,7 @@ public class InventoryHistoryStore implements DataSync.HistoryLocalStore
                 ContentValues values = new ContentValues();
                 values.put("item_id", item.item_id);
                 values.put("item_name", item.item_name);
+                values.put("username", item.username);
                 values.put("quantity", item.quantity);
                 values.put("action", item.action);
                 values.put("timestamp", item.timestamp);
@@ -150,6 +151,7 @@ public class InventoryHistoryStore implements DataSync.HistoryLocalStore
                         "timestamp",
                         "quantity_change",
                         "item_barcode",
+                        "username",
                 },
                 selection,
                 arguments.toArray(new String[0]),
@@ -171,6 +173,7 @@ public class InventoryHistoryStore implements DataSync.HistoryLocalStore
                         ? null
                         : cursor.getInt(5);
                 item.item_barcode = cursor.getString(6);
+                item.username = cursor.getString(7);
                 items.add(item);
             }
         }

@@ -164,17 +164,41 @@ public class HistoryDataSyncTest
         assertEquals("list", sender.command);
         sender.callback.onReply(json("{\"status\":\"ok\",\"command\":\"list\",\"inventory\":["
                 + "{\"item_id\":1,\"item_name\":\"Passport\",\"quantity\":5}]}"));
-        sync.decrement(1, 2);
-        assertEquals("remove 1 2", sender.command);
+        sync.decrement(1, 2, 7);
+        assertEquals("remove 1 2 7", sender.command);
         sender.callback.onReply(json("{\"status\":\"ok\",\"command\":\"remove\",\"inventory\":"
                 + "{\"item_id\":1,\"item_name\":\"Passport\",\"quantity\":3}}"));
         assertEquals(3, inventory.get(0).quantity);
-        sync.delete(1);
-        assertEquals("delete 1", sender.command);
+        sync.delete(1, 7);
+        assertEquals("delete 1 7", sender.command);
         sender.callback.onReply(json("{\"status\":\"ok\",\"command\":\"delete\",\"item_id\":1}"));
         idleMainLooper();
         assertTrue(inventory.isEmpty());
         assertEquals(3, listener.replies);
+        assertEquals(0, store.fullWrites);
+    }
+
+    @Test
+    public void barcodeLookupUsesThePiSyntaxAndUpdatesTheInventoryStore()
+    {
+        final List<Models.InventoryItem> inventory = new ArrayList<>();
+        DataSync.LocalStore inventoryStore = new DataSync.LocalStore()
+        {
+            public void upsert(Models.InventoryItem item) { inventory.add(item); }
+            public void remove(int itemId) { inventory.removeIf(item -> item.item_id == itemId); }
+            public void replaceAll(List<Models.InventoryItem> items)
+            { inventory.clear(); inventory.addAll(items); }
+        };
+        sync = new DataSync(listener, inventoryStore, store, null, sender);
+        sync.fetchByBarcode("CODE");
+        assertEquals("getItemByBarcode --barcode CODE", sender.command);
+        sender.callback.onReply(json("{\"status\":\"ok\",\"command\":\"getItemByBarcode\",\"inventory\":"
+                + "{\"item_id\":1,\"item_name\":\"Passport\",\"quantity\":3,\"item_barcode\":\"CODE\"}}"));
+        idleMainLooper();
+        assertEquals(1, inventory.size());
+        assertEquals("CODE", inventory.get(0).item_barcode);
+        assertEquals(3, inventory.get(0).quantity);
+        assertEquals(1, listener.replies);
         assertEquals(0, store.fullWrites);
     }
 

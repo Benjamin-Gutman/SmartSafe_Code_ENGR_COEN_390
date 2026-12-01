@@ -39,12 +39,12 @@ public class Commands
 
     public static String getItemByBarcode(String item_barcode)
     {
-        return "getItemByBarcode " + item_barcode;
+        return "getItemByBarcode --barcode " + item_barcode;
     }
 
     public static String deleteInventoryItem(int item_id, int user_id)
     {
-        return "delete " + item_id + "" + user_id;
+        return "delete " + item_id + " " + user_id;
     }
 
     public static String listInventory()

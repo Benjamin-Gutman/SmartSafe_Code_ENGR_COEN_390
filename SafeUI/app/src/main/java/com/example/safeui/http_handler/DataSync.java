@@ -293,6 +293,7 @@ public class DataSync
             case "remove":
             case "update":
             case "get":
+            case "getItemByBarcode":
                 if (store != null){
                     Models.InventoryItem item = reply.asInventoryItem();
                     if (item != null) store.upsert(item);
