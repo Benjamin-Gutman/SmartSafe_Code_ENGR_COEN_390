@@ -16,7 +16,7 @@ import java.util.Locale;
 
 public class DatabaseHelper extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "SafeInventory.db";
-    private static final int DATABASE_VERSION = 12;
+    private static final int DATABASE_VERSION = 13;
 
     public static final String INVENTORY_HISTORY_CACHE = "inventory_history_cache";
 
@@ -165,11 +165,22 @@ public class DatabaseHelper extends SQLiteOpenHelper {
             );
 
         }
-        if (oldVersion < 12) {
-            db.execSQL(
-                    "ALTER TABLE " + INVENTORY_HISTORY_CACHE +
-                            " ADD COLUMN item_barcode TEXT"
-            );
+        if (oldVersion < 13) {
+            boolean hasBarcodeColumn = false;
+            try (Cursor cursor = db.rawQuery(
+                    "PRAGMA table_info(" + INVENTORY_HISTORY_CACHE + ")", null)) {
+                int nameColumn = cursor.getColumnIndexOrThrow("name");
+                while (cursor.moveToNext()) {
+                    if ("item_barcode".equals(cursor.getString(nameColumn))) {
+                        hasBarcodeColumn = true;
+                        break;
+                    }
+                }
+            }
+            if (!hasBarcodeColumn) {
+                db.execSQL("ALTER TABLE " + INVENTORY_HISTORY_CACHE +
+                        " ADD COLUMN item_barcode TEXT");
+            }
         }
 
 

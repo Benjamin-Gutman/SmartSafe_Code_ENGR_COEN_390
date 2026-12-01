@@ -413,7 +413,7 @@ public class InventoryActivity extends AppCompatActivity implements DataSync.Lis
 
         //item name
         TextView textName = new TextView(this);
-        textName.setText(itemName);
+        textName.setText(itemName == null || itemName.trim().isEmpty() ? "Unnamed item" : itemName);
         textName.setTextSize(18);
         textName.setTextColor(0xFF202124);
         textName.setTypeface(null, android.graphics.Typeface.BOLD);
