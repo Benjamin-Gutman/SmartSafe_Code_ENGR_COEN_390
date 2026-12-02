@@ -188,7 +188,7 @@ def execute(args: argparse.Namespace, parser: SocketArgumentParser) -> dict:
  
         if cmd == "history":
             entries = db_helper.get_inventory_history(db, args.item_id)
-            return ok(cmd, history=[history_to_dict(e) for e in entries])
+            return ok(cmd, actor_tracking_version=2, history=[history_to_dict(e) for e in entries])
 
 #--------------------------------------------------------------------
 # User database commands (will always have keyword User)
@@ -247,6 +247,8 @@ def execute(args: argparse.Namespace, parser: SocketArgumentParser) -> dict:
             return ok(cmd, message="User Password  updated", user=user_to_dict(user))
 
         if cmd == "deleteUser":
+            if args.user_id == 1:
+                return error("User 1 cannot be deleted", cmd)
             deleted = db_helper.delete_user(db, args.user_id)
             if not deleted:
                 return error(f"User {args.user_id} not found", cmd)

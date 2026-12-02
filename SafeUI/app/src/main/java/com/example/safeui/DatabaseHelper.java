@@ -16,7 +16,7 @@ import java.util.Locale;
 
 public class DatabaseHelper extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "SafeInventory.db";
-    private static final int DATABASE_VERSION = 13;
+    private static final int DATABASE_VERSION = 14;
 
     public static final String INVENTORY_HISTORY_CACHE = "inventory_history_cache";
 
@@ -71,6 +71,8 @@ public class DatabaseHelper extends SQLiteOpenHelper {
                 "item_id INTEGER NOT NULL, " +
                 "item_name TEXT NOT NULL, " +
                 "username TEXT, " +
+                "user_id INTEGER, " +
+                "server_history_id INTEGER, " +
                 "quantity INTEGER NOT NULL, " +
                 "action TEXT NOT NULL, " +
                 "timestamp TEXT NOT NULL, " +
@@ -183,11 +185,26 @@ public class DatabaseHelper extends SQLiteOpenHelper {
             }
         }
 
+        if (oldVersion < 14) {
+            addHistoryColumnIfMissing(db, "user_id", "INTEGER");
+            addHistoryColumnIfMissing(db, "server_history_id", "INTEGER");
+        }
+
 
 
 
     }
 
+
+    private void addHistoryColumnIfMissing(SQLiteDatabase db, String column, String type) {
+        try (Cursor cursor = db.rawQuery("PRAGMA table_info(" + INVENTORY_HISTORY_CACHE + ")", null)) {
+            int name = cursor.getColumnIndexOrThrow("name");
+            while (cursor.moveToNext()) {
+                if (column.equals(cursor.getString(name))) return;
+            }
+        }
+        db.execSQL("ALTER TABLE " + INVENTORY_HISTORY_CACHE + " ADD COLUMN " + column + " " + type);
+    }
 
     public boolean hasUsers() {
         SQLiteDatabase db = getReadableDatabase();

@@ -77,6 +77,16 @@ public class AccessHistoryNavigationTest {
         assertNull(shadowOf(activity).getNextStartedActivity());
     }
 
+    @Test public void inventoryNavigationWaitsForTheServerAccountId() {
+        activity.findViewById(R.id.buttonInventory).performClick();
+        assertNull(shadowOf(activity).getNextStartedActivity());
+        account(false, true);
+        activity.findViewById(R.id.buttonInventory).performClick();
+        Intent next = shadowOf(activity).getNextStartedActivity();
+        assertNotNull(next);
+        assertEquals(9, next.getIntExtra("user_id", -1));
+    }
+
     public static class TestMainActivity extends MainActivity {
         ClientSocket.ReplyCallback replyCallback;
 

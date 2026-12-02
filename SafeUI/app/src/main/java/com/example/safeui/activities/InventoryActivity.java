@@ -286,6 +286,10 @@ public class InventoryActivity extends AppCompatActivity implements DataSync.Lis
     }
 
     private boolean beginInventoryRequest(String successMessage) {
+        if (userId <= 0) {
+            Toast.makeText(this, "Your account could not be identified. Return home and try again.", Toast.LENGTH_LONG).show();
+            return false;
+        }
         if (requestInFlight) {
             Toast.makeText(this, "Please wait for the current update.", Toast.LENGTH_SHORT).show();
             return false;
@@ -368,7 +372,7 @@ public class InventoryActivity extends AppCompatActivity implements DataSync.Lis
             addHistoryCard(
                     event.item_name,
                     event.item_barcode,
-                    historyUsername(event.username),
+                    event.getActorLabel(),
                     historyActionLabel(event.action),
                     quantityLabel + event.quantity,
                     "Date: " +dates.format(new Date(event.getTimestampMillis()))

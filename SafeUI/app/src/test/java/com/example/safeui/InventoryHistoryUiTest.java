@@ -211,12 +211,38 @@ public class InventoryHistoryUiTest
         activity.setIntent(new android.content.Intent().putExtra("username", "JJ"));
         Models.InventoryHistoryItem event = entry(1, 3, "remove", "2026-11-11T18:01:00Z");
         event.username = "Alice";
+        event.user_id = 8;
         startRefresh(true);
         sender.callback.onReply(reply(Collections.singletonList(event)));
         drainUi();
         String text = textOf(rows.getChildAt(0));
         assertTrue(text.contains("User: Alice"));
+        assertTrue(text.contains("ID 8"));
         assertFalse(text.contains("User: JJ"));
+    }
+
+    @Test
+    public void knownActorIdIsShownWhenItsNameIsUnavailable() throws Exception
+    {
+        Models.InventoryHistoryItem event = entry(1, 3, "remove", "2026-11-11T18:01:00Z");
+        event.user_id = 8;
+        startRefresh(true);
+        sender.callback.onReply(reply(Collections.singletonList(event)));
+        drainUi();
+        String text = textOf(rows.getChildAt(0));
+        assertTrue(text.contains("User #8 (name unavailable)"));
+        assertFalse(text.contains("User: Unknown"));
+    }
+
+    @Test
+    public void inventoryWritesWaitForAValidLoggedInAccount()
+    {
+        ReflectionHelpers.setField(activity, "userId", -1);
+        Boolean accepted = ReflectionHelpers.callInstanceMethod(activity, "beginInventoryRequest",
+                ReflectionHelpers.ClassParameter.from(String.class, "Item added."));
+        assertFalse(accepted);
+        assertTrue(sender.commands.isEmpty());
+        assertTrue(ShadowToast.getTextOfLatestToast().toString().contains("account could not be identified"));
     }
 
     @Test

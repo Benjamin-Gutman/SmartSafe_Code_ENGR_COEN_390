@@ -73,7 +73,7 @@ public class Commands
 
     public static String getUserByID(int user_id)
     {
-        return "getUserByID " + user_id;
+        return "getUserByID --user_id " + user_id;
     }
 
     public static String getUserByUsername(String username)

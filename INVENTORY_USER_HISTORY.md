@@ -1,74 +1,88 @@
-# Inventory history: record the user who made each change
+# Inventory history identity fix
 
-Target branch: `user_inverntoryhistory` (the spelling published on GitHub).
-Base commit: `9c1cd4e1dbe340731182e198e78d943a186eff2a`.
+This fix supports the checked GitHub baselines `main` (`c232611`) and
+`user_inverntoryhistory` (`e5086fb`), plus the older UI branch (`9c1cd4e`).
+It includes the complete server/scanner actor path and the Android cache/UI changes.
+
+## What was wrong
+
+The current main server saves a user ID on an access record but omits it from the
+inventory-history row. Android requests the separate `history` endpoint, so an
+outer `getAccessList` user ID does not appear automatically on those cards.
+Android also discarded inventory event/user IDs even if a server sent them.
+
+The old createAccess helper reused the latest stock event after a rename or a
+no-op. Therefore matching an item ID, the latest access, or an old snapshot alone
+is not sufficient evidence of who made a particular stock change.
 
 ## Result
 
-New inventory events store the supplied server user ID and a snapshot of that
-account's username. The existing Android Hotfix2 reads and caches `username`, so
-the Inventory History cards show the actor once the Pi runs this backend.
+- Every new inventory event saves its actor ID and a username snapshot. App
+  create/add/remove/update/delete requests pass the logged-in server account ID.
+- Each access record includes the exact newly created `history_id` values.
+  A rename without a stock change does not reassign an older inventory event.
+- Inventory, inventory-history, and access-history writes commit together. Failed
+  writes and invalid scan frames roll back the entire request.
+- The camera callback captures its own access actor. A later unlock cannot change
+  the user attributed to an earlier scan. Restart the hardware program to use it.
+- Android retains both IDs in its local cache and displays `Alice (ID 7)`.
+  If the name is unavailable but the ID is recorded, it displays
+  `User #7 (name unavailable)`. Missing actors remain `Unknown`.
+- The phone cache upgrades to version 14 without deleting existing events,
+  accounts, or inventory. Column additions tolerate partially updated schemas.
+- Inventory writes wait for a valid account ID. The direct getUserByID command
+  now sends the required `--user_id` argument.
+- History responses identify this backend as `actor_tracking_version: 2` so the
+  checker can detect an outdated process, including when its history is empty.
 
-Existing events without an actor stay unknown. The migration never guesses a
-person from the current viewer, item ID, or most recent access. If an existing
-event already has a user ID but lacks a name, history responses can resolve that
-known ID against the server's users table. The phone's local user IDs are not
-used for that lookup.
+This records the account ID supplied by the existing protocol. The protocol has
+no new authentication token mechanism. A shared keypad PIN identifies the
+Keypad account, not a particular person using that PIN.
 
-Names saved with new events survive account renames and deletion. Inventory
-history also survives item deletion. Access records retain the exact new
-`history_id` values. A name-only edit records an access with an empty list of
-stock changes instead of reassigning a previous stock event to another user.
+## Existing Unknown entries
 
-The item update, inventory event, and access record commit together. A database
-or audit failure rolls back the request, including an entire scanner frame.
+Original audit rows are preserved. A missing actor can be resolved in the
+response only when access history contains an explicit matching `history_id`,
+the complete event snapshot agrees, and its recorded actors are consistent.
+An existing saved actor remains authoritative. Recorded names survive account
+rename/deletion; a known ID without a name is retained.
 
-## Files
+Old snapshots without a history ID are listed as **unverified review candidates**
+by the checker. They are never automatically assigned to a person. Conflicting
+actors, an unknown original actor, and missing links stay Unknown. The earlier
+server could attach stale inventory changes, so guessing here would falsify the
+history. This fix does not claim every historical Unknown can be recovered.
 
-| File | Purpose |
-| --- | --- |
-| `Database_Files/Models/Inventory_History.py` | Nullable actor ID and username snapshot. |
-| `Database_Files/Schemas/Inventory_History.py` | Actor fields and event IDs in JSON, including nested access changes. |
-| `Database_Files/history_migration.py` | Idempotent migration and consistent SQLite backup before adding columns. |
-| `Database_Files/DatabaseHelper.py` | Record actors and exact events; allow one transaction per request. |
-| `Database_Files/Websocket.py` | Pass the request actor, save the matching access record, and roll back failures. Importing this module no longer starts a server. |
-| `Database_Files/argparseCommands.py` | Optional actor ID on the scanner command. |
-| `HW_Interface/scan_actor.py` | Bind a camera callback to its completed access, even if another user unlocks later. |
-| `HW_Interface/main.py` | Capture actors on unlock and carry them with the resulting scan. |
-| `HW_Interface/websocket/command_helper.py` | Send that actor in `scanResult -user_id`. |
-| `Database_Files/tests/test_inventory_actors.py` | Isolated SQLite, protocol, migration, rollback, and hardware-callback tests. |
-| `Database_Files/requirements-history.txt` | Compatible backend dependencies for the isolated tests. |
-| `.gitignore` | Exclude private migration backups. |
+## Apply on the Windows PC
 
-## Apply on Windows
-
-Save `SmartSafe_Inventory_User_History.ps1` to Downloads. Run in PowerShell:
+Download `SmartSafe_Identity_Fix.ps1` into Downloads and run:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\Downloads\SmartSafe_Inventory_User_History.ps1" -RunTests
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\Downloads\SmartSafe_Identity_Fix.ps1" -RepoPath 'C:\Users\jjy36\eclipse-workspace\GITHUB\SmartSafe_Code_ENGR_COEN_390' -RunTests -CheckServer
 ```
 
-The installer requires the target branch, checks the complete patch before
-writing, and backs up existing source files inside `.git`. It can be rerun:
-already-applied changes are detected. The installer prints any local conflicts
-and stops without overwriting them. It does not commit or push automatically.
+The installer verifies every payload and every existing source file before any
+source is changed. It accepts the three checked baselines, their mix of supported
+files, and already fixed files. Other local edits are reported without replacing
+any source. Backups preserve the relative source paths inside the Git directory.
+A write failure restores the attempted writes. Re-running skips fixed files.
+`-CheckOnly` shows the pending source updates without applying them.
+`-CheckServer` makes a read-only check against the app server and reports whether
+the running process has this fix. Its default URL is the existing app endpoint;
+`-ServerUrl` can override it. A network failure does not undo the source fix.
 
-`-RunTests` runs the Android build and unit tests. When Python 3.10+ is installed,
-it also prepares an isolated test environment under `.git` and runs the backend
-tests. Backend test dependencies do not change the Pi's environment or a global
-Python installation. If Windows has no Python, run the backend test command on
-the Pi before restarting its programs.
+`-RunTests` builds the debug APK and runs Android unit tests using the existing
+Android SDK and JDK. Test failure leaves the changes available for review, with
+the backup path printed. The script does not commit or push. Review the changes
+in GitHub Desktop, commit them to `user_inverntoryhistory`, and push that branch.
+Install/run the newly built Android app on the test phone.
 
-Commit the changed/new files in GitHub Desktop and push the target branch so the
-Pi teammate can retrieve them.
+## Activate on the Raspberry Pi
 
-## Activate on the Pi
+Updating Android alone cannot supply actor information omitted by the running
+server. The Pi must retrieve the same changes and restart both programs.
 
-The repository's `README.md` and `run.sh` use terminal windows. There are no
-systemd unit files in this repository. Use the Pi's existing environment and
-startup method; no service names have been assumed.
-
-From the Pi's repository, retrieve the branch and run its tests:
+From the Pi checkout, after the Windows changes have been committed and pushed:
 
 ```bash
 cd ~/SmartSafe_Code_ENGR_COEN_390
@@ -76,52 +90,70 @@ git fetch origin
 git switch user_inverntoryhistory
 git pull --ff-only origin user_inverntoryhistory
 . myvenv/bin/activate
-python -m unittest discover -s Database_Files/tests -v
+python -m pip install -r Database_Files/requirements-history.txt
+SQLALCHEMY_DATABASE_URL=sqlite:// python -m unittest discover -s Database_Files/tests -v
+python tools/show_safe_runtime.py
 ```
 
-If a required backend module is missing, install the listed dependencies into
-that virtual environment with `python -m pip install -r
-Database_Files/requirements-history.txt` and rerun the tests. The tests use
-temporary databases, not the live safe database.
+The tests use isolated databases. `show_safe_runtime.py` is read-only and reports
+existing server/hardware process IDs, working directories, and the resolved
+SQLite database path. It does not stop processes or print environment secrets.
 
-Restart BOTH the database/WebSocket program and hardware program using the
-same terminal commands and working directories that were used previously.
-The team's launcher is `./run.sh` from the repository root; use it after closing
-the two previous program terminals only if it was already their startup method.
-The hardware restart is needed to add the user ID to camera scan messages.
+Record those locations before stopping the two old program terminals with
+Ctrl+C. Restart the database server and hardware program using the same working
+directories and database environment settings they used before. The repository
+ships terminal-based `run.sh`; it has no systemd unit definitions. If the team
+was already using `./run.sh` from the repository root, run it again after closing
+the old programs. Do not launch duplicate processes.
 
-### Preserve the actual database location
+`sqlite:///Tables.db` is relative to the server working directory. The repository
+root and `Database_Files` can therefore refer to different databases. Preserve
+that working directory and any `SQLALCHEMY_DATABASE_URL` override. Do not delete
+or replace Tables.db. On updated startup the server backs up an existing SQLite
+database beside it before adding missing actor columns. Repeated migrations are
+safe, and old history is retained.
 
-`Database.py` resolves `sqlite:///Tables.db` relative to the server's working
-directory unless `SQLALCHEMY_DATABASE_URL` is set. This patch preserves that
-behavior. The repo's `run.sh` starts the server from the repository root; its
-manual README example starts it from `Database_Files`. Those are different
-database paths. Restart from the SAME directory and preserve any existing
-`SQLALCHEMY_DATABASE_URL` value so the safe continues using its actual data.
+After restarting, run this read-only check from the repository root:
 
-On first updated server startup, `create_tables()` checks the actor columns.
-An existing SQLite database is consistently backed up beside the database in
-`.inventory-history-backups/` before missing columns are added. Startup fails
-if the required backup or migration fails. Repeated startup does not add the
-columns twice or rewrite old history.
+```bash
+python tools/check_inventory_history.py --url ws://localhost:8765
+```
 
-## Verify in the app
+Expect `server_has_fix: true` and `actor_tracking_version: 2`. If false, the
+process listening on port 8765 is still an older server. The report also gives
+known/unknown event counts and unverified legacy candidates. It does not change
+any rows or print passwords/emails. From another machine on the same network,
+use the app's existing endpoint `ws://100.93.188.101:8765` instead of localhost.
 
-1. Log in as account A, create a temporary item, and open Inventory History.
-   Its new Added event should show account A's username.
-2. Log in as account B and add/remove quantity. The new stock events should show
-   B while A's older event still shows A.
-3. Rename the item without changing quantity. No old stock event changes actor.
-4. Delete the temporary item. Its previous events and deletion actor remain.
-5. Restart the app and re-open history. Names should remain in the local cache.
-6. With the updated hardware process running, unlock as A, change physical
-   inventory, and close/lock the safe. The camera-generated event should show A.
+## Device acceptance checks
 
-A shared keypad PIN identifies the Keypad account (currently user ID 1), not an
-individual person. Debug scans, old hardware messages without an actor, and
-scans whose account no longer exists remain Unknown. The scan still updates
-stock; an old global last-user value is never used to invent attribution.
+1. Sign in as A, create a temporary item, then open Inventory History. The new
+   Added event shows A and A's server ID.
+2. Sign in as B and add/remove quantity. Only B's new events show B; A's original
+   event still shows A.
+3. Rename without changing quantity. Old stock events retain their original actor.
+4. Delete the temporary item. Existing history and the deletion actor remain.
+5. Reopen the app. The cached user IDs/names remain available.
+6. Unlock through A's account, change physical stock, then close/lock the safe.
+   The updated scanner reports A for that scan. Test a delayed scan followed by
+   a different account's unlock to confirm the actor is not replaced.
+7. A shared keypad access shows Keypad. Unidentified/debug scans stay Unknown.
 
-The existing protocol supplies user IDs with actions; this change verifies
-accounts and records those IDs. It does not introduce a new login/token system.
-Physical camera/keypad verification must be performed on the actual Pi.
+Full physical camera/keypad acceptance requires the team's Pi. This change fixes
+inventory attribution; it does not add a complete door-open/close/alarm audit
+schema or enable unrelated access-history editing/deletion commands.
+
+## Validation performed
+
+- `:app:assembleDebug :app:testDebugUnitTest`: successful debug build; 110 Android
+  unit tests passed, including SQLite upgrades, cached identities, navigation,
+  TextView rendering, network callbacks, and existing access-history behavior.
+- Backend unittest discovery: 60 tests passed using isolated databases, including
+  real WebSocket exchanges, scanner actor capture, audit rollback, parallel
+  migration, exact-link recovery, legacy ambiguity, and the read-only checker.
+- The installer is written for Windows PowerShell 5.1. Its execution was checked
+  using PowerShell 7.7 on Linux against all three checked source baselines, LF
+  and Windows CRLF files, paths containing spaces, repeat application, source
+  conflicts, rollback after a write failure, and old/new running-server replies.
+- The live Raspberry Pi and physical scanner were not accessed. The deployment
+  and device checks above remain necessary on the team's actual hardware.

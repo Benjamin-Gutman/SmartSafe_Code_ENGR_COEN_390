@@ -1,6 +1,7 @@
 
 from sqlalchemy import select
 from history_migration import migrate_inventory_history_actors
+from history_association import association_candidates
 from sqlalchemy.orm import Session
 
 from Database import Base, engine
@@ -149,6 +150,16 @@ def get_inventory_history(db: Session, item_id: int | None = None) -> list[Inven
         statement = statement.where(InventoryHistoryModel.item_id == item_id)
     statement = statement.order_by(InventoryHistoryModel.timestamp, InventoryHistoryModel.history_id)
     result = [InventoryHistoryResponse.model_validate(item) for item in db.scalars(statement)]
+    missing_actors = [item for item in result if item.user_id is None and not item.username]
+    if missing_actors:
+        accesses = [dict(user_id=actor, changes_made=changes) for actor, changes in
+                    db.execute(select(AccessHistoryModel.user_id, AccessHistoryModel.changes_made))]
+        evidence = association_candidates([item.model_dump() for item in missing_actors], accesses)
+        for item in missing_actors:
+            link = evidence.get(item.history_id, {})
+            if link.get("can_resolve"):
+                # Enrich the response only. Keep original audit rows unchanged.
+                item.user_id, item.username = link["user_id"], link["username"]
     # A pre-existing actor ID can be resolved without guessing an actor for null IDs.
     missing_names = {item.user_id for item in result if item.user_id and not item.username}
     if missing_names:

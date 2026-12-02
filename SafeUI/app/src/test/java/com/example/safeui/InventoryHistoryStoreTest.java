@@ -158,6 +158,8 @@ public class InventoryHistoryStoreTest
     {
         Models.InventoryHistoryItem event = entry(1, 5, "add", "2026-11-11T18:00:00Z");
         event.username = "Alice";
+        event.user_id = 7;
+        event.history_id = 42;
         store.replaceAllHistory(Collections.singletonList(event));
         store.replaceHistoryForItem(2, Collections.singletonList(
                 entry(2, 3, "add", "2026-11-11T18:01:00Z")));
@@ -165,6 +167,8 @@ public class InventoryHistoryStoreTest
         helper = new DatabaseHelper(RuntimeEnvironment.getApplication());
         store = new InventoryHistoryStore(helper);
         assertEquals("Alice", store.getForItem(1).get(0).username);
+        assertEquals(Integer.valueOf(7), store.getForItem(1).get(0).user_id);
+        assertEquals(Integer.valueOf(42), store.getForItem(1).get(0).history_id);
         assertNull(store.getForItem(2).get(0).username);
     }
 
@@ -209,7 +213,7 @@ public class InventoryHistoryStoreTest
         helper.close();
         helper = new DatabaseHelper(RuntimeEnvironment.getApplication());
         store = new InventoryHistoryStore(helper);
-        assertEquals(13, helper.getReadableDatabase().getVersion());
+        assertEquals(14, helper.getReadableDatabase().getVersion());
         assertEquals(1, store.getAll().size());
         assertEquals(Integer.valueOf(3), store.getAll().get(0).quantity);
         assertNull(store.getAll().get(0).username);
@@ -232,6 +236,28 @@ public class InventoryHistoryStoreTest
     }
 
     @Test
+    public void versionThirteenUpgradePreservesEventsAndToleratesPartialIdentityColumns()
+    {
+        SQLiteDatabase db = helper.getWritableDatabase();
+        db.execSQL("DROP TABLE inventory_history_cache");
+        db.execSQL("CREATE TABLE inventory_history_cache (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                + "item_id INTEGER NOT NULL, item_name TEXT NOT NULL, username TEXT, quantity INTEGER NOT NULL, "
+                + "action TEXT NOT NULL, timestamp TEXT NOT NULL, timestamp_micros INTEGER NOT NULL, "
+                + "source_order INTEGER NOT NULL, quantity_change INTEGER, item_barcode TEXT, user_id INTEGER)");
+        db.execSQL("INSERT INTO inventory_history_cache "
+                + "(item_id,item_name,username,user_id,quantity,action,timestamp,timestamp_micros,source_order) "
+                + "VALUES(1,'Test','Alice',7,3,'add','2026-11-11T18:00:00Z',1,0)");
+        db.setVersion(13);
+        helper.close();
+        helper = new DatabaseHelper(RuntimeEnvironment.getApplication());
+        store = new InventoryHistoryStore(helper);
+        assertEquals(14, helper.getReadableDatabase().getVersion());
+        assertEquals(Integer.valueOf(7), store.getAll().get(0).user_id);
+        assertEquals("Alice", store.getAll().get(0).username);
+        assertNull(store.getAll().get(0).history_id);
+    }
+
+    @Test
     public void versionFourUpgradePreservesAccountsInventoryAndLegacyHistory()
     {
         SQLiteDatabase db = helper.getWritableDatabase();
@@ -246,7 +272,7 @@ public class InventoryHistoryStoreTest
 
         helper = new DatabaseHelper(RuntimeEnvironment.getApplication());
         store = new InventoryHistoryStore(helper);
-        assertEquals(13, helper.getReadableDatabase().getVersion());
+        assertEquals(14, helper.getReadableDatabase().getVersion());
         assertTrue(helper.hasUsers());
         try (Cursor cursor = helper.getInventory()) { assertEquals(1, cursor.getCount()); }
         try (Cursor cursor = helper.getReadableDatabase().rawQuery("SELECT * FROM inventory_history", null))

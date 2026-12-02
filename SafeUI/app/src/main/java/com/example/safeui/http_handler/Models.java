@@ -52,6 +52,8 @@ public class Models
     // Field names match the Pi's inventory-history JSON.
     public static class InventoryHistoryItem
     {
+        public Integer history_id;
+        public Integer user_id;
         public Integer item_id;
         public String item_name;
         public Integer quantity; // Stock remaining after the event, NOT the amount added/removed.
@@ -59,9 +61,15 @@ public class Models
         public String timestamp;
         public String item_barcode;
 
-        // Optional: the current Pi response has no actor. Never substitute the
-        // person viewing the screen for the person who performed an old event.
+        // Optional on older servers. This is the recorded actor, never the viewer.
         public String username;
+
+        public String getActorLabel()
+        {
+            if (username != null && !username.trim().isEmpty())
+                return username.trim() + (user_id == null ? "" : " (ID " + user_id + ")");
+            return user_id == null ? "Unknown" : "User #" + user_id + " (name unavailable)";
+        }
 
         // Calculated locally from complete history. Null means the change is unknown.
         // A "delete" event deletes an inventory record; it is not a measured stock change.
@@ -109,6 +117,9 @@ public class Models
                     || item.quantity == null || item.quantity < 0
                     || !("add".equals(item.action) || "remove".equals(item.action) || "delete".equals(item.action)))
                 throw new IllegalArgumentException("Invalid inventory history entry");
+            if ((item.history_id != null && item.history_id <= 0)
+                    || (item.user_id != null && item.user_id <= 0))
+                throw new IllegalArgumentException("Invalid inventory history identity");
             if (itemId != null && !itemId.equals(item.item_id))
                 throw new IllegalArgumentException("History contains an unexpected item ID");
             item.getTimestampMicros(); // Validate before any cached rows can be replaced.
@@ -154,6 +165,12 @@ public class Models
         {
             throw new IllegalArgumentException("Invalid history integer: " + field, error);
         }
+    }
+
+    private static Integer optionalHistoryInteger(JsonObject object, String field)
+    {
+        JsonElement value = object.get(field);
+        return value == null || value.isJsonNull() ? null : historyInteger(object, field);
     }
 
     private static String historyText(JsonObject object, String field)
@@ -257,6 +274,9 @@ public class Models
                 if (!value.isJsonObject()) throw new IllegalArgumentException("Invalid history entry");
                 JsonObject object = value.getAsJsonObject();
                 InventoryHistoryItem item = new InventoryHistoryItem();
+                item.history_id = optionalHistoryInteger(object, "history_id");
+                item.user_id = optionalHistoryInteger(object, "user_id");
+                if (Integer.valueOf(0).equals(item.user_id)) item.user_id = null;
                 item.item_id = historyInteger(object, "item_id");
                 item.item_name = historyText(object, "item_name");
                 item.quantity = historyInteger(object, "quantity");
