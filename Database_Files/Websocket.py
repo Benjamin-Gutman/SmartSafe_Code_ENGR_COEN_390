@@ -7,7 +7,7 @@ import pydantic
 from contextlib import contextmanager
 from pydantic import BaseModel
 from argparseCommands import SocketArgumentParser, CommandError, build_command_parser
-from datetime import datetime
+from datetime import datetime, timezone
 
 import websockets
 from websockets.sync.client import connect
@@ -23,7 +23,7 @@ from Schemas.Access_History import AccessHistoryCreate, AccessHistoryDelete, Acc
  
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
-tempAccessHistory = AccessHistoryCreate(user_id=0, changes_made=[], timestamp=datetime.now())
+tempAccessHistory = AccessHistoryCreate(user_id=0, changes_made=[], timestamp=datetime.now(timezone.utc))
 
 class Status(BaseModel):
     isLocked: bool = True
@@ -214,7 +214,7 @@ def createAccess(inv: InventoryResponse, userID: int):
         newAccess = AccessHistoryCreate
         newAccess.user_id = userID
         newAccess.changes_made = slimdHistories
-        newAccess.timestamp = datetime.now()
+        newAccess.timestamp = datetime.now(timezone.utc)
         temp = db_helper.create_access_history(db, newAccess)
         return
  
@@ -414,7 +414,7 @@ def execute(args: argparse.Namespace, parser: SocketArgumentParser) -> dict:
             items = [Inventory.model_validate({"item_name": "", **d}) for d in response["list"]]
             history = sync_inventory(db, items)
             tempAccessHistory.changes_made = history
-            tempAccessHistory.timestamp = datetime.now()
+            tempAccessHistory.timestamp = datetime.now(timezone.utc)
             db_helper.create_access_history(db, tempAccessHistory)
             return ok(cmd, message="Inventory synced", history=[h.model_dump(mode="json") for h in history],)
 
