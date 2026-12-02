@@ -39,7 +39,7 @@ public class Commands
 
     public static String getItemByBarcode(String item_barcode)
     {
-        return "getItemByBarcode " + item_barcode;
+        return "getItemByBarcode --barcode " + item_barcode;
     }
 
     public static String deleteInventoryItem(int item_id, int user_id)
@@ -73,7 +73,7 @@ public class Commands
 
     public static String getUserByID(int user_id)
     {
-        return "getUserByID " + user_id;
+        return "getUserByID --user_id " + user_id;
     }
 
     public static String getUserByUsername(String username)

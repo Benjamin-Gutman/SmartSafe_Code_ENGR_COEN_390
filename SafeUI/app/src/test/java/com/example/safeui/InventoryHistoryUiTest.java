@@ -58,11 +58,15 @@ public class InventoryHistoryUiTest
 
         // Keep resource inflation out of this callback test. The production
         // onCreate() is checked by building/running the complete Android app.
-        activity = new InventoryActivity();
-        ReflectionHelpers.setField(activity, "mBase", context);
+        activity = org.robolectric.Robolectric.buildActivity(InventoryActivity.class).get();
         rows = new LinearLayout(context);
         ReflectionHelpers.setField(activity, "layoutInventoryItems", rows);
         ReflectionHelpers.setField(activity, "buttonAddItem", new Button(context));
+        ReflectionHelpers.setField(activity, "buttonRefreshInventory", new Button(context));
+        ReflectionHelpers.setField(activity, "layoutIncompleteNotice", new LinearLayout(context));
+        ReflectionHelpers.setField(activity, "textIncompleteNotice", new TextView(context));
+        ReflectionHelpers.setField(activity, "buttonConfigureIncomplete", new Button(context));
+        ReflectionHelpers.setField(activity, "userId", 7);
         ReflectionHelpers.setField(activity, "textInventoryTitle", new TextView(context));
         ReflectionHelpers.setField(activity, "textInventorySubtitle", new TextView(context));
         ReflectionHelpers.setField(activity, "databaseHelper", helper);
@@ -96,6 +100,19 @@ public class InventoryHistoryUiTest
         idleMainLooper();
         reader.submit(() -> {}).get(5, TimeUnit.SECONDS);
         idleMainLooper();
+    }
+
+    private static String textOf(android.view.View view)
+    {
+        if (view instanceof TextView) return ((TextView) view).getText().toString();
+        StringBuilder text = new StringBuilder();
+        if (view instanceof android.view.ViewGroup)
+        {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++)
+                text.append(textOf(group.getChildAt(i))).append('\n');
+        }
+        return text.toString();
     }
 
     @Test
@@ -141,8 +158,8 @@ public class InventoryHistoryUiTest
         drainUi();
 
         assertEquals(3, rows.getChildCount());
-        String deletion = ((TextView) rows.getChildAt(0)).getText().toString();
-        String removal = ((TextView) rows.getChildAt(1)).getText().toString();
+        String deletion = textOf(rows.getChildAt(0));
+        String removal = textOf(rows.getChildAt(1));
         assertTrue(deletion.contains("Action: Deleted"));
         assertTrue(deletion.contains("Last recorded quantity: 3"));
         assertTrue(removal.contains("Action: Removed"));
@@ -162,9 +179,12 @@ public class InventoryHistoryUiTest
 
         assertEquals(1, store.getAll().size());
         assertEquals(1, rows.getChildCount());
-        assertTrue(((TextView) rows.getChildAt(0)).getText().toString()
+        assertTrue(textOf(rows.getChildAt(0))
                 .contains("Remaining quantity: 3"));
-        assertEquals("Offline", ShadowToast.getTextOfLatestToast());
+        android.app.AlertDialog dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        assertNotNull(dialog);
+        assertEquals("Offline", ((TextView) dialog.findViewById(android.R.id.message)).getText().toString());
+        dialog.dismiss();
     }
 
     @Test
@@ -174,7 +194,7 @@ public class InventoryHistoryUiTest
                 activity, "beginInventoryRequest",
                 ReflectionHelpers.ClassParameter.from(String.class, "Passport permanently deleted."));
         assertTrue(accepted);
-        sync.delete(1);
+        sync.delete(1, 7);
         assertNull(ShadowToast.getTextOfLatestToast());
 
         sender.callback.onReply(json(
@@ -182,7 +202,7 @@ public class InventoryHistoryUiTest
         drainUi();
 
         assertEquals("Passport permanently deleted.", ShadowToast.getTextOfLatestToast());
-        assertEquals(Arrays.asList("delete 1", "history"), sender.commands);
+        assertEquals(Arrays.asList("delete 1 7", "history"), sender.commands);
     }
 
     @Test
@@ -191,27 +211,74 @@ public class InventoryHistoryUiTest
         activity.setIntent(new android.content.Intent().putExtra("username", "JJ"));
         Models.InventoryHistoryItem event = entry(1, 3, "remove", "2026-11-11T18:01:00Z");
         event.username = "Alice";
+        event.user_id = 8;
         startRefresh(true);
         sender.callback.onReply(reply(Collections.singletonList(event)));
         drainUi();
-        String text = ((TextView) rows.getChildAt(0)).getText().toString();
+        String text = textOf(rows.getChildAt(0));
         assertTrue(text.contains("User: Alice"));
+        assertTrue(text.contains("ID 8"));
         assertFalse(text.contains("User: JJ"));
+    }
+
+    @Test
+    public void knownActorIdIsShownWhenItsNameIsUnavailable() throws Exception
+    {
+        Models.InventoryHistoryItem event = entry(1, 3, "remove", "2026-11-11T18:01:00Z");
+        event.user_id = 8;
+        startRefresh(true);
+        sender.callback.onReply(reply(Collections.singletonList(event)));
+        drainUi();
+        String text = textOf(rows.getChildAt(0));
+        assertTrue(text.contains("User #8 (name unavailable)"));
+        assertFalse(text.contains("User: Unknown"));
+    }
+
+    @Test
+    public void appOnlyLookupDisplaysTheServerAccountDespiteADifferentLocalUserId() throws Exception
+    {
+        helper.getWritableDatabase().execSQL("INSERT INTO users(id,username,password_hash,password_salt) "
+                + "VALUES(8,'Wrong local user','hash','salt')");
+        sync.setHistoryActorLookupEnabled(true);
+        Models.InventoryHistoryItem event = entry(1, 3, "remove", "2026-11-11T18:01:00Z");
+        event.item_barcode = "CODE";
+        startRefresh(true);
+        Models.Reply history = reply(Collections.singletonList(event));
+        sender.callback.onReply(history);
+        Models.Reply accesses = json("{\"status\":\"ok\",\"command\":\"getAccessList\","
+                + "\"access_history\":[{\"user_id\":8,\"changes_made\":" + history.history + "}]}");
+        sender.callback.onReply(accesses);
+        sender.callback.onReply(json("{\"status\":\"ok\",\"command\":\"listUsers\","
+                + "\"users\":[{\"user_id\":8,\"username\":\"Alice\"}]}"));
+        drainUi();
+        String text = textOf(rows.getChildAt(0));
+        assertTrue(text.contains("Access user: Alice (ID 8)"));
+        assertFalse(text.contains("Wrong local user"));
+        assertEquals(Arrays.asList("history", "getAccessList", "listUsers"), sender.commands);
+    }
+
+    @Test
+    public void inventoryWritesWaitForAValidLoggedInAccount()
+    {
+        ReflectionHelpers.setField(activity, "userId", -1);
+        Boolean accepted = ReflectionHelpers.callInstanceMethod(activity, "beginInventoryRequest",
+                ReflectionHelpers.ClassParameter.from(String.class, "Item added."));
+        assertFalse(accepted);
+        assertTrue(sender.commands.isEmpty());
+        assertTrue(ShadowToast.getTextOfLatestToast().toString().contains("account could not be identified"));
     }
 
     @Test
     public void legacyHistoryRemainsVisibleWithItsUserAndOriginalQuantityMeaning() throws Exception
     {
         helper.getWritableDatabase().execSQL("INSERT INTO inventory_history "
-                + "(item_id,item_name,username,action,quantity_change,event_time) "
-                + "VALUES(1,'Passport','JJ','REMOVED',2,'2026-11-11 18:00:00')");
+                + "(item_id,item_name,username,action,quantity_change,item_barcode,event_time) "
+                + "VALUES(1,'Passport','JJ','REMOVED',2,'CODE','2026-11-11 18:00:00')");
         startRefresh(true);
         sender.callback.onReply(reply(Collections.emptyList()));
         drainUi();
-        assertEquals(2, rows.getChildCount());
-        assertEquals("Previous records on this phone",
-                ((TextView) rows.getChildAt(0)).getText().toString());
-        String text = ((TextView) rows.getChildAt(1)).getText().toString();
+        assertEquals(1, rows.getChildCount());
+        String text = textOf(rows.getChildAt(0));
         assertTrue(text.contains("User: JJ"));
         assertTrue(text.contains("Action: Removed"));
         assertTrue(text.contains("Recorded amount: 2"));
@@ -226,14 +293,14 @@ public class InventoryHistoryUiTest
                 "INSERT INTO inventory(item_id,item_name,quantity) VALUES(1,'Passport',5)");
         ReflectionHelpers.callInstanceMethod(activity, "beginInventoryRequest",
                 ReflectionHelpers.ClassParameter.from(String.class, "Quantity added."));
-        sync.increment(1, 2);
-        assertEquals(Collections.singletonList("add 1 2"), sender.commands);
+        sync.increment(1, 2, 7);
+        assertEquals(Collections.singletonList("add 1 2 7"), sender.commands);
 
         sender.callback.onReply(json(
                 "{\"status\":\"ok\",\"command\":\"add\",\"inventory\":"
                         + "{\"item_id\":1,\"item_name\":\"Passport\",\"quantity\":7}}"));
         drainUi();
-        assertEquals(Arrays.asList("add 1 2", "history"), sender.commands);
+        assertEquals(Arrays.asList("add 1 2 7", "history"), sender.commands);
         try (android.database.Cursor cursor = helper.getInventory())
         {
             assertTrue(cursor.moveToFirst());

@@ -90,7 +90,7 @@ public class InventoryActivity extends AppCompatActivity implements DataSync.Lis
 
 
         // Keep the existing screen's login requirement. The logged-in user is
-        // not used as the actor of downloaded history: the Pi does not send one.
+        // not used as the actor of downloaded history.
         username = getIntent().getStringExtra("username");
         userId = getIntent().getIntExtra("user_id", -1);
 
@@ -105,6 +105,7 @@ public class InventoryActivity extends AppCompatActivity implements DataSync.Lis
         databaseHelper = new DatabaseHelper(getApplicationContext());
         historyStore = new InventoryHistoryStore(databaseHelper);
         sync = new DataSync(this, new InventoryStore(databaseHelper), historyStore);
+        sync.setHistoryActorLookupEnabled(true);
 
 
 
@@ -286,6 +287,10 @@ public class InventoryActivity extends AppCompatActivity implements DataSync.Lis
     }
 
     private boolean beginInventoryRequest(String successMessage) {
+        if (userId <= 0) {
+            Toast.makeText(this, "Your account could not be identified. Return home and try again.", Toast.LENGTH_LONG).show();
+            return false;
+        }
         if (requestInFlight) {
             Toast.makeText(this, "Please wait for the current update.", Toast.LENGTH_SHORT).show();
             return false;
@@ -368,7 +373,7 @@ public class InventoryActivity extends AppCompatActivity implements DataSync.Lis
             addHistoryCard(
                     event.item_name,
                     event.item_barcode,
-                    historyUsername(event.username),
+                    event.getActorDetail(),
                     historyActionLabel(event.action),
                     quantityLabel + event.quantity,
                     "Date: " +dates.format(new Date(event.getTimestampMillis()))
@@ -381,7 +386,7 @@ public class InventoryActivity extends AppCompatActivity implements DataSync.Lis
                 addHistoryCard(
                         event.item_name,
                         "barcode",
-                        historyUsername(event.username),
+                        "User: " + historyUsername(event.username),
                         historyActionLabel(event.action),
                         "Recorded amount: " + event.quantity_change + "\nRemaining quantity: Unknown",
                         "Date: " + event.event_time);
@@ -413,7 +418,7 @@ public class InventoryActivity extends AppCompatActivity implements DataSync.Lis
 
         //item name
         TextView textName = new TextView(this);
-        textName.setText(itemName);
+        textName.setText(itemName == null || itemName.trim().isEmpty() ? "Unnamed item" : itemName);
         textName.setTextSize(18);
         textName.setTextColor(0xFF202124);
         textName.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -423,7 +428,7 @@ public class InventoryActivity extends AppCompatActivity implements DataSync.Lis
         addHistoryDetail(historyCard, "Barcode: " + (barcode == null || barcode.trim().isEmpty() ? "Unknown" : barcode));
 
         //user
-        addHistoryDetail(historyCard, "User: " + username);
+        addHistoryDetail(historyCard, username);
         //Action
         addHistoryDetail(historyCard, "Action: " + action);
         //Quantity

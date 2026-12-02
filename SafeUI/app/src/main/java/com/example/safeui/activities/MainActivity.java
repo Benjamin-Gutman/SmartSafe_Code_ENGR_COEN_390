@@ -59,7 +59,12 @@ public class MainActivity extends AppCompatActivity implements DataSync.Listener
        // buttonManageUsers.setVisibility(isAdmin ? android.view.View.VISIBLE : android.view.View.GONE);
 
         //Inventory button
-        buttonInventory.setOnClickListener(v -> {Intent intent = new Intent(MainActivity.this, InventoryActivity.class);
+        buttonInventory.setOnClickListener(v -> {
+            if (!userInfoLoaded || currentUserId <= 0) {
+                Toast.makeText(this, "User information is still loading.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Intent intent = new Intent(MainActivity.this, InventoryActivity.class);
             intent.putExtra("username", username);
             intent.putExtra("user_id", currentUserId);
             startActivity(intent);

@@ -4,6 +4,9 @@ import android.os.Handler;
 import android.os.Looper;
 
 import java.util.List;
+import java.util.Collections;
+import java.util.concurrent.atomic.AtomicBoolean;
+import com.google.gson.JsonElement;
 
 public class DataSync
 {
@@ -19,6 +22,7 @@ public class DataSync
     {
         void replaceAllHistory(List<Models.InventoryHistoryItem> items);
         void replaceHistoryForItem(int itemId, List<Models.InventoryHistoryItem> items);
+        default List<Models.InventoryHistoryItem> getCachedHistory() { return Collections.emptyList(); }
     }
 
     public interface UserLocalStore {
@@ -47,6 +51,7 @@ public class DataSync
     private final HistoryLocalStore historyStore;
     private final CommandSender sender;
     private final UserLocalStore userStore;
+    private volatile boolean historyActorLookupEnabled;
 
     //will forward these constructors to the main one with all of args. 
     public DataSync(Listener listener)
@@ -88,6 +93,11 @@ public class DataSync
     public void refreshAll()
     {
         run(Commands.listInventory());
+    }
+
+    public void setHistoryActorLookupEnabled(boolean enabled)
+    {
+        historyActorLookupEnabled = enabled;
     }
 
     public void refreshHistory()
@@ -237,6 +247,15 @@ public class DataSync
                 }
                 try
                 {
+                    if (historyRequest && historyActorLookupEnabled)
+                    {
+                        if (!"history".equals(reply.command))
+                            throw new IllegalArgumentException("Unexpected reply to history request");
+                        List<Models.InventoryHistoryItem> items = Models.prepareHistory(
+                                reply.asInventoryHistoryItems(), historyItemId);
+                        new HistoryActorRequest(reply, historyItemId, items).start();
+                        return;
+                    }
                     if (historyRequest)
                         applyHistory(reply, historyItemId);
                     else
@@ -259,6 +278,75 @@ public class DataSync
                 MAIN.post(() -> listener.onError(detail));
             }
         });
+    }
+
+    private interface ExtraReply { void accept(Models.Reply reply); }
+
+    private void readActorData(String command, ExtraReply completion)
+    {
+        AtomicBoolean completed = new AtomicBoolean();
+        try {
+            sender.send(command, new ClientSocket.ReplyCallback() {
+                @Override public void onReply(Models.Reply reply) {
+                    if (!completed.compareAndSet(false, true)) return;
+                    completion.accept(reply != null && reply.isOk() && command.equals(reply.command) ? reply : null);
+                }
+                @Override public void onFailure(Throwable error) {
+                    if (completed.compareAndSet(false, true)) completion.accept(null);
+                }
+            });
+        } catch (RuntimeException error) {
+            if (completed.compareAndSet(false, true)) completion.accept(null);
+        }
+    }
+
+    private final class HistoryActorRequest {
+        final Models.Reply originalReply;
+        final Integer itemId;
+        final List<Models.InventoryHistoryItem> items;
+        final AtomicBoolean finished = new AtomicBoolean();
+        JsonElement accesses;
+        HistoryActorRequest(Models.Reply reply, Integer itemId, List<Models.InventoryHistoryItem> items) {
+            this.originalReply = reply; this.itemId = itemId; this.items = items;
+        }
+        void start() {
+            boolean unknownActor = false;
+            boolean missingName = false;
+            for (Models.InventoryHistoryItem item : items) {
+                if (item.username == null || item.username.trim().isEmpty()) {
+                    missingName = true;
+                    if (item.user_id == null) unknownActor = true;
+                }
+            }
+            if (!missingName) { finish(null); return; }
+            if (!unknownActor) { loadNames(); return; }
+            readActorData(Commands.listAccessHistory(), reply -> {
+                accesses = reply != null && reply.access_history != null && reply.access_history.isJsonArray()
+                        ? reply.access_history : null;
+                loadNames();
+            });
+        }
+        void loadNames() {
+            readActorData(Commands.listUsers(), reply -> finish(reply == null ? null : reply.users));
+        }
+        void finish(JsonElement users) {
+            if (!finished.compareAndSet(false, true)) return;
+            try {
+                List<Models.InventoryHistoryItem> cached = Collections.emptyList();
+                if (historyStore != null) {
+                    try { cached = historyStore.getCachedHistory(); }
+                    catch (RuntimeException error) { android.util.Log.w("SafeUI", "Cached actor lookup unavailable", error); }
+                }
+                List<Models.InventoryHistoryItem> resolved = InventoryHistoryActorResolver.resolve(items, accesses, users, cached);
+                if (historyStore != null) {
+                    if (itemId == null) historyStore.replaceAllHistory(resolved);
+                    else historyStore.replaceHistoryForItem(itemId, resolved);
+                }
+                MAIN.post(() -> listener.onReply(originalReply));
+            } catch (RuntimeException error) {
+                MAIN.post(() -> listener.onError("Could not update local history: " + error.getMessage()));
+            }
+        }
     }
 
     private void applyHistory(Models.Reply reply, Integer itemId)
@@ -293,6 +381,7 @@ public class DataSync
             case "remove":
             case "update":
             case "get":
+            case "getItemByBarcode":
                 if (store != null){
                     Models.InventoryItem item = reply.asInventoryItem();
                     if (item != null) store.upsert(item);

@@ -14,6 +14,50 @@ public class HistoryModelsTest
     private static final String START = "2026-11-11T18:00:00Z";
 
     @Test
+    public void preservesServerEventAndActorIdsAndDisplaysTheRecordedActor()
+    {
+        Models.InventoryHistoryItem source = entry(1, 5, "add", START);
+        source.history_id = 42;
+        source.user_id = 7;
+        source.username = "Alice";
+        Models.InventoryHistoryItem parsed = reply(Collections.singletonList(source))
+                .asInventoryHistoryItems().get(0);
+        assertEquals(Integer.valueOf(42), parsed.history_id);
+        assertEquals(Integer.valueOf(7), parsed.user_id);
+        assertEquals("Alice (ID 7)", parsed.getActorLabel());
+        parsed.username = null;
+        assertEquals("User #7 (name unavailable)", parsed.getActorLabel());
+    }
+
+    @Test
+    public void actorZeroMeansUnknownAndInvalidIdsAreRejected()
+    {
+        Models.InventoryHistoryItem source = entry(1, 5, "add", START);
+        source.user_id = 0;
+        Models.InventoryHistoryItem parsed = reply(Collections.singletonList(source))
+                .asInventoryHistoryItems().get(0);
+        assertNull(parsed.user_id);
+        assertEquals("Unknown", parsed.getActorLabel());
+        source.user_id = -1;
+        assertThrows(IllegalArgumentException.class, () -> reply(Collections.singletonList(source))
+                .asInventoryHistoryItems());
+        source.user_id = 7;
+        source.history_id = 0;
+        assertThrows(IllegalArgumentException.class, () -> reply(Collections.singletonList(source))
+                .asInventoryHistoryItems());
+    }
+
+    @Test
+    public void doesNotCoerceAnInvalidActorIdIntoAValidPerson()
+    {
+        String template = "{\"history\":[{\"item_id\":1,\"item_name\":\"Test\","
+                + "\"quantity\":1,\"action\":\"add\",\"timestamp\":\"" + START + "\",\"user_id\":%s}]}";
+        for (String value : Arrays.asList("true", "\"7\"", "1.5", "2147483648", "{}"))
+            assertThrows(IllegalArgumentException.class,
+                    () -> json(String.format(template, value)).asInventoryHistoryItems());
+    }
+
+    @Test
     public void readsTheExistingPiResponseWithoutAUsernameOrHistoryId()
     {
         Models.Reply response = json(
@@ -160,6 +204,7 @@ public class HistoryModelsTest
     @Test
     public void historyCommandsKeepTheServerSyntax()
     {
+        assertEquals("getUserByID --user_id 7", Commands.getUserByID(7));
         assertEquals("history", Commands.history());
         assertEquals("history --item-id 3", Commands.historyForItem(3));
     }

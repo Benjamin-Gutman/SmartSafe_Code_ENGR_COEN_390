@@ -1,0 +1,116 @@
+{
+  "history_reply": {
+    "status": "ok",
+    "command": "history",
+    "history": [
+      {
+        "item_id": 1,
+        "item_barcode": "USERTEST001",
+        "item_name": "UserTest",
+        "quantity": 2,
+        "action": "add",
+        "timestamp": "2026-12-02T03:57:12.002040Z",
+        "history_id": 1
+      },
+      {
+        "item_id": 1,
+        "item_barcode": "USERTEST001",
+        "item_name": "UserTest",
+        "quantity": 3,
+        "action": "add",
+        "timestamp": "2026-12-02T03:57:12.010435Z",
+        "history_id": 2
+      },
+      {
+        "item_id": 1,
+        "item_barcode": "USERTEST001",
+        "item_name": "UserTest",
+        "quantity": 2,
+        "action": "remove",
+        "timestamp": "2026-12-02T03:57:12.013125Z",
+        "history_id": 3
+      }
+    ]
+  },
+  "access_reply": {
+    "status": "ok",
+    "command": "getAccessList",
+    "access_history": [
+      {
+        "user_id": 7,
+        "changes_made": [
+          {
+            "item_id": 1,
+            "item_barcode": "USERTEST001",
+            "item_name": "UserTest",
+            "quantity": 2,
+            "action": "add",
+            "timestamp": "2026-12-02T03:57:12.002040Z"
+          }
+        ],
+        "timestamp": "2026-12-02T03:57:12.006543Z",
+        "access_id": 1
+      },
+      {
+        "user_id": 8,
+        "changes_made": [
+          {
+            "item_id": 1,
+            "item_barcode": "USERTEST001",
+            "item_name": "UserTest",
+            "quantity": 3,
+            "action": "add",
+            "timestamp": "2026-12-02T03:57:12.010435Z"
+          }
+        ],
+        "timestamp": "2026-12-02T03:57:12.011468Z",
+        "access_id": 2
+      },
+      {
+        "user_id": 8,
+        "changes_made": [
+          {
+            "item_id": 1,
+            "item_barcode": "USERTEST001",
+            "item_name": "UserTest",
+            "quantity": 2,
+            "action": "remove",
+            "timestamp": "2026-12-02T03:57:12.013125Z"
+          }
+        ],
+        "timestamp": "2026-12-02T03:57:12.013965Z",
+        "access_id": 3
+      }
+    ]
+  },
+  "users_reply": {
+    "status": "ok",
+    "command": "listUsers",
+    "users": [
+      {
+        "username": "Keypad",
+        "email": "Keypad@example.test",
+        "isAdmin": true,
+        "hasOpenDoorPrivilege": true,
+        "password": "test-only",
+        "user_id": 1
+      },
+      {
+        "username": "Alice",
+        "email": "Alice@example.test",
+        "isAdmin": true,
+        "hasOpenDoorPrivilege": true,
+        "password": "test-only",
+        "user_id": 7
+      },
+      {
+        "username": "Bob",
+        "email": "Bob@example.test",
+        "isAdmin": true,
+        "hasOpenDoorPrivilege": true,
+        "password": "test-only",
+        "user_id": 8
+      }
+    ]
+  }
+}
