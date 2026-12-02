@@ -423,7 +423,7 @@ public class InventoryActivity extends AppCompatActivity implements DataSync.Lis
         addHistoryDetail(historyCard, "Barcode: " + (barcode == null || barcode.trim().isEmpty() ? "Unknown" : barcode));
 
         //user
-        addHistoryDetail(historyCard, "User: " + username);
+        //addHistoryDetail(historyCard, "User: " + username);
         //Action
         addHistoryDetail(historyCard, "Action: " + action);
         //Quantity
